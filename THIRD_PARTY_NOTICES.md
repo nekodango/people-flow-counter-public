@@ -1,0 +1,66 @@
+# Third-party notices
+
+People Flow Counterの独自部分は Copyright 2026 nekodango、MIT Licenseです。依存ソフトウェア、モデル、テンプレート素材にはそれぞれの提供者の条件が適用されます。[本体ライセンス](./LICENSE)
+
+オンラインBetaのJavaScriptと一緒に配布するライセンス全文・帰属表示は、ソースでは `public/licenses/NOTICES.txt`、静的サイトでは `licenses/NOTICES.txt` にあります。各JavaScriptチャンク内のコメントからこのファイルを参照できます。[配布用全文](./public/licenses/NOTICES.txt)
+
+## ブラウザに届けるコード
+
+バージョンはロックファイルと導入済みファイルで照合し、配布範囲は通常のVite production buildのチャンクに記録されたモジュールIDで確認しました。Viteが記録するnpmパッケージは15件です。ほかに生成コードと、依存の内部に取り込まれているコードがあります。
+
+| ソフトウェアと版 | SPDX | 帰属と本番での使われ方 |
+|---|---|---|
+| [Vue 3.5.41](https://github.com/vuejs/core) | MIT | Yuxi (Evan) You、Vue contributors。直接依存の `vue` は入口。チャンクに残るのは同版の `@vue/reactivity`、`@vue/runtime-core`、`@vue/runtime-dom`、`@vue/shared`。npmのLICENSEと生成済みモジュールの表示を同梱 |
+| [Vue I18n 11.4.10](https://github.com/intlify/vue-i18n) | MIT | kazuya kawaguchi。2020年のLICENSEと2026年のモジュール表示を保持。`vue-i18n`、`@intlify/core-base`、`@intlify/message-compiler`、`@intlify/shared` は同版。`shared` が記載するVue由来のユーティリティとJason Millerのmittにもクレジットを付与。[mitt](https://github.com/developit/mitt) |
+| [TensorFlow.js 4.22.0](https://github.com/tensorflow/tfjs/tree/tfjs-v4.22.0) | Apache-2.0 | Google LLC。WebGL内の一部にGoogle Inc.表記あり。`@tensorflow/tfjs-core`、`@tensorflow/tfjs-converter`、`@tensorflow/tfjs-backend-webgl` に加え、WebGL側が使用する `@tensorflow/tfjs-backend-cpu` のコードも配信。パッケージごとに配信モジュールの著作権表示を採録。[リリース原文](https://github.com/tensorflow/tfjs/blob/tfjs-v4.22.0/LICENSE) |
+| [TensorFlow.js Models pose-detection 2.1.3](https://github.com/tensorflow/tfjs-models/tree/pose-detection-v2.1.3/pose-detection) | Apache-2.0 | Google LLC。MoveNetのローダー、推論処理、追跡・フィルターのJavaScriptを配信。モデル重みは別配信。[リリース原文](https://github.com/tensorflow/tfjs-models/blob/pose-detection-v2.1.3/LICENSE) |
+| [long.js 4.0.0](https://github.com/dcodeIO/long.js) | Apache-2.0 | npmの著者表示はDaniel Wirtz。READMEはGoogle Closure Library由来と明記。インストール済みの `long/LICENSE` に個別の権利者名は記されていない |
+| [seedrandom 3.0.5](https://github.com/davidbau/seedrandom) | MIT | David Bau。主実装のMIT本文と、Aleaの原作者Johannes Baagøeの個別MIT表示を同梱。他の疑似乱数アルゴリズムの原作者も同梱テキストに記載 |
+| [Vite 8.2.2](https://github.com/vitejs/vite)、[Vite Vue plugin 6.0.8](https://github.com/vitejs/vite-plugin-vue)、[Rolldown 1.2.5](https://github.com/rolldown/rolldown) | MIT | ビルドツールのうちpreload、Vue export、モジュール相互運用の短いヘルパーが配信JSに入る。VoidZero、Vite contributors、Evan Youほか各原文の表示、preloadのGuy Bedfordへの帰属、Rolldownの `THIRD-PARTY-LICENSE`（Rollup contributors、Evan Wallace）を同梱 |
+| [Microsoft TypeScriptの生成ヘルパー](https://github.com/microsoft/tslib) | 0BSD | Microsoft Corporation。上流のコンパイル済みJSに `__awaiter` 等を含む。ヘルパーを生成したコンパイラーの版は不明。ロックされた `tslib` は2.4.0で、この版のライセンス全文を同梱。独立したtslibモジュールはチャンク一覧にない |
+
+TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICENSEがありません。実装ヘッダー、上流の該当リリースのLICENSE、Apache公式本文を照合しました。該当リリースのツリーと使用パッケージから、別途同梱すべき独立のApache NOTICEファイルは見つかりませんでした。seedrandomは実装ファイル自体に許諾全文を収録しています。Viteの自動抽出で本文が空になるこれらのパッケージも、配布用全文に収録しています。[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0)
+
+## Google MoveNet MultiPose Lightning
+
+**提供者はGoogle、モデル形式はTensorFlow.js、バージョンは1、モデルのライセンス表示はApache-2.0です。** モデルカードの著者はFrancois Belletti、Yu-Hui Chen、Ard Oerlemans、Ronny Votelです。クライアントに配布する推論コードには上表のTensorFlow.jsとpose-detectionの条件が適用されます。[Googleの配布仕様](https://github.com/tensorflow/tfhub.dev/blob/master/assets/docs/google/models/movenet/multipose/lightning/tfjs/1.md) · [公式モデルカード](https://storage.googleapis.com/movenet/MoveNet.MultiPose%20Model%20Card.pdf)
+
+通常のカメラ画面はモデルURLを上書きせず、pose-detection 2.1.3の既定値 `https://tfhub.dev/google/tfjs-model/movenet/multipose/lightning/1` を使います。TFJSが生成する `/model.json?tfjs-format=file` へのGETは、確認時にはGoogleのストレージに転送され、モデル定義と重みのマニフェストが返りました。ブラウザはモデル定義・重みを外部提供者から取得します。本リポジトリと現行の静的配布物にはモデルファイルを含めていません。[ローダー](https://github.com/tensorflow/tfjs-models/blob/pose-detection-v2.1.3/pose-detection/src/movenet/constants.ts)
+
+**用途とライセンス。** モデルカードが想定するのは一般端末での近距離の運動・フィットネス等です。監視と本人識別を想定用途の範囲外とし、許容範囲を超える利用についてはモデル所有者への事前相談を案内しています。オンラインBetaは利用者のカメラで姿勢と一時的な追跡IDを端末内処理し、通過を集計します。本人の照合、映像の保存・送信は行いません。それでも、公共空間の第三者を継続観測する設置では、匿名集計でも監視と受け取られる余地があります。Apache本文上の許諾と、提供者が示した用途境界の両方を踏まえ、そのような運用を案内する前に、観測対象・場所・期間・保存項目を示してモデル所有者に用途適合性を確認し、必要に応じて法的判断を受けてください。[モデル配布文書のIntended UseとLicense](https://github.com/tensorflow/tfhub.dev/blob/master/assets/docs/google/models/movenet/multipose/lightning/tfjs/1.md#intended-use)
+
+現行版ではモデル名・提供元・版・ライセンス・モデルカードを明示し、配布する推論コードのライセンス全文を添付します。モデルの取得には外部配信サービスの条件も関わります。将来、重みをGit、Vercel、オフラインパック等から再配布するときは、取得した正確な版と来歴を記録し、その配布物に含まれるライセンス、著作権表示、適用されるNOTICEを確認して同梱します。変更したファイルには変更表示を付け、モデルカードと用途説明も配布先で読めるようにします。[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+
+## 間接依存・開発環境
+
+全465ロックパス（実パッケージ名と版の組合せ444件）を台帳に収録しました。ローカルで423件が導入済み、42件は他プラットフォーム向けの任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
+
+| 台帳の配布区分 | ロックパス数 | 配布時の扱い |
+|---|---:|---|
+| `chunk` | 15 | 実際の本番チャンクにモジュールIDあり。配布用全文とビルド時の自動一覧で確認 |
+| `entry` | 1 | Vueの直接の入口。残る4個の実装パッケージとともに表示 |
+| `helper` | 3 | 生成ヘルパーの出所。各ツールの実行環境は配布しない |
+| `non-shipped` | 47 | 通常依存・peerのうち当該パッケージのモジュールがチャンクにないもの。例はMediaPipe Pose、WebGPU・WASMバックエンド、型定義、コンパイラー。アプリに同梱する場合は再調査 |
+| `dev` | 357 | ローカルの開発・テスト・ビルド依存。ツール自体を再配布する場合は当該パッケージと内包物の条件を確認 |
+| `optional-absent` | 42 | 未導入のネイティブ依存。SPDXはロックから、ライセンス参照は同じツールのもの。個別アーカイブの著作権・NOTICEは未確認 |
+
+台帳内の単純なファイル名は当該 `lock_path` からの相対パスです。`family:` は同系列ツールの参照、`upstream reference` は上流の補助資料です。権利者の記載が見つからない箇所では、著者表示を別記しました。追加表示の欄は確認したファイル・既知の組込みに基づき、ファイル内の個別の表示も有効です。開発環境や `node_modules` 一式を配布するときはこのBeta向けの添付文書だけを流用せず、各原文を保ってください。
+
+- `memorystream@0.3.1` はロックのライセンス宣言が空ですが、導入済みLICENSEはDmitry NizovtsevのMITです。
+- `@pkgjs/parseargs@0.11.0` のnpm宣言はMIT、同梱LICENSEはApache-2.0です。内部ファイルにはNode.js contributorsのMIT表示もあります。開発用です。このパッケージを再配布する場合は上流に適用範囲を確認してください。
+- `lightningcss`／各ネイティブ版はMPL-2.0、`caniuse-lite` はCC-BY-4.0、`mdn-data` はCC0-1.0です。開発用ツールやデータ自体を同梱する際は、該当するソース提供・帰属等の条件を個別に扱います。ほかにISC、BSD-2-Clause、BSD-3-Clause、BlueOak-1.0.0、MIT-0等があります。
+- npm梱包に全文がない一部の非配布依存では標準本文を参照しています。例は `eastasianwidth@0.2.0`、`natural-compare@1.4.0`、旧 `tr46@0.0.3` です。`keyv@4.5.4` もこの梱包から版固有の完全な許諾文を確認できませんでした。開発用 `saxes@6.0.0` の上流文書には、ISCに加え組込み部分のMIT表示があります。
+
+## 素材とソース履歴
+
+現行画面は端末のシステムフォント、アプリのCSS、判定線等のSVG／Canvas描画を使用します。公開用動画、外部フォント、外部アイコンパック、写真、モデル重みは本番成果物に含まれません。
+
+開発元の初期版（2026-08-24）にはcreate-vueの雛形、Vueロゴ、favicon、アイコンが含まれます。履歴のロゴ・favicon・5個のアイコンは、上流テンプレートのファイルとGit blobが一致しました。create-vueは生成テンプレートにCC0-1.0を指定しています。歴史上の `base.css` はVue themeを出典としており、テーマはEvan YouのMITです。`IconTooling.vue` にはTemplarian/MaterialDesignのApache-2.0表示があります。[create-vueのライセンスとテンプレート条項](https://github.com/vuejs/create-vue/blob/main/LICENSE) · [Vue theme](https://github.com/vuejs/theme) · [Material Design Icons](https://github.com/Templarian/MaterialDesign/blob/master/LICENSE)
+
+VueロゴはEvan Youのデザインです。公式artworkの表示はCC-BY-NC-SA-4.0で、OSS・Vue統合の説明等に関する個別の利用条件もあります。この公開用ソースは開発元のGit履歴を引き継がず、元の素材の帰属表示を保持しています。ロゴを商用製品のブランド等に転用するときは公式の許諾範囲を確認してください。現在のデモ画面にはこれらの画像はありません。[履歴素材の原文](./docs/licenses/template-notices.txt) · [Vue公式のロゴ利用条件](https://github.com/vuejs/art/blob/master/README.md)
+
+## 配布前の照合
+
+1. GitHubには本体のLICENSE、この文書、台帳、履歴素材の表示、配布用全文を含めます。npmの依存本体はロックファイルから取得します。
+2. オンラインBetaを配布するときは `npm run build` の `dist/` 一式を使用します。`licenses/NOTICES.txt` と `licenses/bundled-packages.json` の両方を含めます。前者は全文・追加帰属、後者はそのビルドのモジュールからViteが自動記録した名前・版と取得できた範囲の本文です。
+3. 依存・ビルド設定・モデルを変えたら、自動一覧と台帳の `chunk` の名前・版を比較し、仮想ヘルパー・パッケージ内の別著作物・モデル・NOTICEも再点検します。本体LICENSEを変更した場合も配布用全文を同期します。

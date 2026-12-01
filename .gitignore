@@ -1,0 +1,67 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+.DS_Store
+dist
+dist-ssr
+coverage
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+*.tsbuildinfo
+
+.eslintcache
+
+# Cypress
+/cypress/videos/
+/cypress/screenshots/
+
+# Vitest
+__screenshots__/
+
+# Vite
+*.timestamp-*-*.mjs
+
+# Local environment and hosting settings
+.env
+.env.*
+!.env.example
+.vercel/
+
+# Private captures and local comparison work
+/tools/count-compare/
+private-count-test/
+private-media/
+private-frames/
+captures/
+*-private.*
+*.private.*
+
+# Loose recordings and extracted frames at the repository root
+/*.[mM][pP]4
+/*.[mM][oO][vV]
+/*.[mM]4[vV]
+/*.[wW][eE][bB][mM]
+/*.[mM][kK][vV]
+/*.[aA][vV][iI]
+/*.[pP][nN][gG]
+/*.[jJ][pP][gG]
+/*.[jJ][pP][eE][gG]
+/*.[hH][eE][iI][cC]
+/*.[wW][eE][bB][pP]
