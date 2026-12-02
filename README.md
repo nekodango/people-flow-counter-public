@@ -2,6 +2,8 @@
 
 Try counting foot traffic with your own camera. People Flow Counter uses Google’s MoveNet model to estimate poses and track people in your browser. Draw a line across a walking route and the app counts crossings in each direction as **IN** or **OUT**. A camera-equipped phone, tablet, or computer is enough. No dedicated counting equipment is required.
 
+Access to the online Beta is currently restricted by Vercel Authentication. [Open the online Beta](https://people-flow-counter-public.vercel.app/)
+
 Camera video stays in your browser. The first model download requires an internet connection. [Privacy notice](./PRIVACY.md) · [日本語の使い方](#日本語)
 
 ## Try it with your camera
@@ -19,7 +21,7 @@ Camera video stays in your browser. The first model download requires an interne
 
 Use a browser with camera access and working WebGL. Open the app over HTTPS, or use `localhost` for local development. The layout adapts to phones and tablets in portrait and landscape. You can draw the line by touch, mouse, or pen.
 
-- The **latest test environment** was Google Chrome on Mac.
+- As of December 2, 2026, the online Beta has passed testing over HTTPS on Vercel in **Chrome on Mac** and **Safari on iPhone**.
 - **Earlier performance tests** checked how detection quality adjusts to device speed on Mac, Xperia 1 II, iPad, Teclast T50 mini, and moto g64 5G. There is no recorded retest of the current Beta on those mobile devices. [Device test notes (Japanese)](./docs/performance/phase-5-real-device-validation.md)
 - Compatibility with other browser and device combinations is unverified.
 
@@ -33,6 +35,8 @@ Use a browser with camera access and working WebGL. Open the app over HTTPS, or 
 ## 日本語
 
 People Flow Counterは、ご自身のカメラで人の通過回数を試せるオンラインBetaです。特別な人数計測機器は不要です。カメラ付き端末のブラウザ内でMoveNetによる姿勢推定と人物追跡を行い、設定した線を横切るたびに方向別に **IN** または **OUT** を集計します。カメラ映像はブラウザ内で処理します。[プライバシーについて](./PRIVACY.md#日本語)
+
+現在、オンラインBetaへのアクセスはVercel Authenticationで制限しています。[オンラインBetaを開く](https://people-flow-counter-public.vercel.app/)
 
 ### 使い方
 
@@ -48,7 +52,8 @@ People Flow Counterは、ご自身のカメラで人の通過回数を試せる�
 ### 動作環境と制約
 
 - カメラの利用許可とWebGLが必要です。HTTPSまたは開発時の `localhost` で開いてください。スマートフォン・タブレットの縦画面・横画面に応じて配置が変わり、タッチ・マウス・ペンで線を引けます。
-- 直近の試験環境はMac上のGoogle Chromeです。過去にはMac、Xperia 1 II、iPad、Teclast T50 mini、moto g64 5Gで端末性能に応じた推論品質の調整を確認しました。これらのモバイル端末で現行Betaを再試験した記録はありません。その他の端末・ブラウザの組み合わせも未検証です。[過去の実機試験記録](./docs/performance/phase-5-real-device-validation.md)
+- 2026年12月2日時点で、VercelのHTTPS環境で **MacのChrome** と **iPhoneのSafari** によるオンラインBetaの実機試験に合格しています。
+- 過去にはMac、Xperia 1 II、iPad、Teclast T50 mini、moto g64 5Gで端末性能に応じた推論品質の調整を確認しました。これらのモバイル端末で現行Betaを再試験した記録はありません。その他の端末・ブラウザの組み合わせも未検証です。[過去の実機試験記録](./docs/performance/phase-5-real-device-validation.md)
 - 初回はGoogleのTensorFlow Hubから推論モデルを取得するため通信が必要です。オフラインでの新規起動・再読み込みには対応していません。
 - 直前に終了した計測結果はページのメモリ内だけに残り、再読み込みやページを閉じると失われます。必要な数値は控えてください。結果の永続保存、計測履歴、QR出力は未実装です。
 - 計測中に人物検出がエラーで継続できなくなると、自動的に中断します。結果には中断時点の値と、通過人数に漏れがある可能性が表示されます。再度試すときはカメラを停止してから起動してください。ページが非表示になったときやカメラ入力が途切れたときも計測は終了します。

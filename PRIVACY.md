@@ -16,7 +16,9 @@ The app does not send camera video, individual frames, pose data, or tracking ID
 
 ## Which services receive requests?
 
-**App host.** When you open the page, the browser requests the HTML, scripts, styles, and other app files. The host may receive your IP address, the request time, requested paths, and browser-supplied headers. Access logging and retention depend on the provider and deployment settings. Those settings are unverified for the Beta.
+**App host.** Vercel serves the static site built with Vite. When your browser requests HTML, JavaScript, CSS, and other app files, Vercel may process your IP address and other ordinary connection information. Vercel handles these requests and any associated logs as part of hosting. We have not verified which fields Vercel logs for this Beta or how long it retains them.
+
+**Vercel project settings.** As of December 2, 2026, Web Analytics is disabled. Speed Insights measurement and Drains are not configured. Vercel Authentication restricts access to all deployments (Deployment Protection is set to **All Deployments**). These settings may change.
 
 **Google’s MoveNet distribution service.** When person detection first loads, the browser requests the model definition and weights from TensorFlow Hub (`tfhub.dev`). Requests may be redirected to Google-hosted storage. The delivery servers may receive your IP address and ordinary HTTP request information. The model requests contain no camera frames, poses, or counts.
 
@@ -44,7 +46,9 @@ Consider who is in view before starting the camera. Aim it only at the area you 
 
 ### どこに通信しますか？
 
-**アプリ配信元**　ページを開くと、ブラウザはHTML・スクリプト・スタイルなどをリクエストします。配信元にはIPアドレス、リクエスト時刻、要求したパス、ブラウザが送るHTTPヘッダーなどが伝わり得ます。アクセスログの記録や保存期間は配信事業者と公開時の設定によります。Betaの配信設定は未確認です。
+**アプリ配信元**　VercelがViteでビルドした静的サイトを配信します。ブラウザがHTML・JavaScript・CSSなどを取得する際、VercelはIPアドレスなどの通常の接続情報を処理する場合があります。リクエストの処理や、それに伴うログの取り扱いはVercelのホスティング業務に含まれます。このBetaについて、Vercelがアクセスログに記録する項目や保存期間は確認していません。
+
+**Vercelのプロジェクト設定**　2026年12月2日時点で、Web Analyticsは無効です。Speed Insightsによる計測とDrainsは未設定です。Deployment Protectionは **All Deployments** に設定され、すべてのデプロイへのアクセスをVercel Authenticationで制限しています。これらの設定は今後変更される場合があります。
 
 **GoogleのMoveNetモデル配信元**　人物検出の初回準備時に、ブラウザはTensorFlow Hub（`tfhub.dev`）からモデルの定義と重みを取得します。Googleのストレージに転送される場合があります。各配信元にはIPアドレスなど通常のHTTP接続情報が伝わり得ます。モデル取得のリクエストに映像フレーム・姿勢情報・カウントは含まれません。
 
