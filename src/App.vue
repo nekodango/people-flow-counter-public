@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import privacyNotice from '../PRIVACY.md?raw'
+import privacyNotice from '../PRIVACY.md'
 import CameraControls from '@/components/CameraControls.vue'
 import CameraView from '@/components/CameraView.vue'
 import CounterPanel from '@/components/CounterPanel.vue'
@@ -29,6 +29,9 @@ import type { MeasurementEndReason } from '@/types/measurement'
 import type { VideoSource } from '@/types/videoSource'
 
 const { t, locale } = useI18n({ useScope: 'global' })
+const privacyLanguages = computed(() =>
+  locale.value === 'ja' ? (['ja', 'en'] as const) : (['en', 'ja'] as const),
+)
 
 const {
   stream,
@@ -565,7 +568,14 @@ onBeforeUnmount(() => {
 
     <section id="privacy" tabindex="-1" :aria-label="t('privacy.label')">
       <a href="#privacy-link">{{ t('privacy.close') }}</a>
-      <pre>{{ privacyNotice }}</pre>
+      <article
+        v-for="language in privacyLanguages"
+        :id="language === 'ja' ? '日本語' : undefined"
+        :key="language"
+        :lang="language"
+        :tabindex="language === 'ja' ? -1 : undefined"
+        v-html="privacyNotice[language]"
+      ></article>
     </section>
 
     <section class="camera-panel" aria-labelledby="camera-heading">
@@ -1015,7 +1025,7 @@ button.selected {
   letter-spacing: normal;
 }
 
-#privacy:not(:target) {
+#privacy:not(:target):not(:has(:target)) {
   display: none;
 }
 
@@ -1027,13 +1037,36 @@ button.selected {
   background: #ffffff;
 }
 
-#privacy pre {
-  max-width: 78ch;
-  margin-bottom: 0;
-  font: inherit;
-  line-height: 1.6;
+#privacy article {
+  max-width: 72ch;
+  margin-block-start: 1.25rem;
+  line-height: 1.7;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+}
+
+#privacy article + article {
+  margin-block-start: 2rem;
+  padding-block-start: 1.5rem;
+  border-top: 1px solid #cbd5e1;
+}
+
+#privacy h2,
+#privacy h3 {
+  margin-block: 1.5rem 0.5rem;
+  line-height: 1.35;
+}
+
+#privacy article > :first-child {
+  margin-block-start: 0;
+}
+
+#privacy p,
+#privacy ul {
+  margin-block: 0.75rem;
+}
+
+#privacy ul {
+  padding-inline-start: 1.5rem;
 }
 
 h1,

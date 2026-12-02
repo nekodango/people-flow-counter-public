@@ -44,17 +44,53 @@ describe('App', () => {
   it.each([
     ['ja', 'プライバシー'],
     ['en', 'Privacy'],
-  ] as const)('links to the complete privacy notice before camera start in %s', (locale, label) => {
-    const wrapper = mountApp(locale)
-    const link = wrapper.get<HTMLAnchorElement>('header a')
-    const notice = wrapper.get(link.element.hash)
+  ] as const)(
+    'opens the complete notice with %s first before camera start',
+    async (locale, label) => {
+      const wrapper = mountApp(locale)
+      const link = wrapper.get<HTMLAnchorElement>('header a')
+      const notice = wrapper.get(link.element.hash)
 
-    expect(link.text()).toBe(label)
-    expect(wrapper.get('header').text()).toContain('Online Beta')
-    expect(wrapper.text()).not.toMatch(/Phase\s+\d/i)
-    expect(wrapper.get('.camera-start-button').isVisible()).toBe(true)
-    expect(notice.get('pre').element.textContent).toBe(privacyNotice)
-    expect(notice.get<HTMLAnchorElement>('a').element.hash).toBe(`#${link.element.id}`)
+      expect(link.text()).toBe(label)
+      expect(wrapper.get('header').text()).toContain('Online Beta')
+      expect(wrapper.text()).not.toMatch(/Phase\s+\d/i)
+      expect(wrapper.get('.camera-start-button').isVisible()).toBe(true)
+      expect(notice.get<HTMLAnchorElement>('a').element.hash).toBe(`#${link.element.id}`)
+      const languages = () => notice.findAll('article').map((article) => article.attributes('lang'))
+      const other = locale === 'ja' ? 'en' : 'ja'
+      expect(languages()).toEqual([locale, other])
+
+      await wrapper.get('.locale-selector select').setValue(other)
+      expect(languages()).toEqual([other, locale])
+      wrapper.unmount()
+    },
+  )
+
+  it('renders the headings, paragraphs, lists and inline markup from PRIVACY.md', () => {
+    const wrapper = mountApp('en') // The canonical file starts with English.
+    const notice = wrapper.get('#privacy')
+    const blocks = notice.findAll('article h2, article h3, article p')
+    const sourceLines = privacyNotice.trim().split(/\r?\n/).filter(Boolean)
+    expect(blocks.map((block) => block.element.textContent)).toEqual(
+      sourceLines.map((line) =>
+        line
+          .replace(/^(?:#{1,3}|-) /, '')
+          .replace(/\*\*|`/g, '')
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'),
+      ),
+    )
+    expect(notice.findAll('article h2')).toHaveLength(2)
+    expect(notice.findAll('ul > li')).toHaveLength(
+      sourceLines.filter((s) => s.startsWith('- ')).length,
+    )
+    for (const article of notice.findAll('article')) {
+      expect(article.find('h3').exists()).toBe(true)
+      expect(article.get('code').text()).toBe('tfhub.dev')
+      expect(article.get('a[href="./THIRD_PARTY_NOTICES.md"]').text()).toBeTruthy()
+    }
+    expect(notice.get('[lang="ja"] strong').text()).toBe('アプリ配信元')
+    expect(notice.get('[lang="en"] strong').text()).toBe('Start camera')
+    expect(notice.get('a[href="#日本語"]').text()).toBe(notice.get('#日本語 h2').text())
     wrapper.unmount()
   })
 
