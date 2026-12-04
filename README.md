@@ -2,9 +2,17 @@
 
 Try counting foot traffic with your own camera. People Flow Counter uses Google’s MoveNet model to estimate poses and track people in your browser. Draw a line across a walking route and the app counts crossings in each direction as **IN** or **OUT**. A camera-equipped phone, tablet, or computer is enough. No dedicated counting equipment is required.
 
-[Open the online Beta](https://people-flow-counter-public.vercel.app/)
+![People Flow Counter showing the counting line and an OUT count of 1](./docs/images/demo-screenshot.png)
+
+**[Open the live demo (online Beta)](https://people-flow-counter-public.vercel.app/)**
 
 Camera video stays in your browser. The first model download requires an internet connection. [Privacy notice](./PRIVACY.md) · [日本語の使い方](#日本語)
+
+## Quick Demo
+
+This edited clip shows a crossing in each direction. One adds 1 to OUT and the other adds 1 to IN.
+
+![The OUT and IN counters update beside the camera view as people cross the line](./docs/images/demo-counting.gif)
 
 ## Try it with your camera
 
@@ -36,7 +44,7 @@ Use a browser with camera access and working WebGL. Open the app over HTTPS, or 
 
 People Flow Counterは、ご自身のカメラで人の通過回数を試せるオンラインBetaです。特別な人数計測機器は不要です。カメラ付き端末のブラウザ内でMoveNetによる姿勢推定と人物追跡を行い、設定した線を横切るたびに方向別に **IN** または **OUT** を集計します。カメラ映像はブラウザ内で処理します。[プライバシーについて](./PRIVACY.md#日本語)
 
-[オンラインBetaを開く](https://people-flow-counter-public.vercel.app/)
+[オンラインBetaを開く](https://people-flow-counter-public.vercel.app/) · [カウントの様子を見る（編集済みGIF）](#quick-demo)
 
 ### 使い方
 
