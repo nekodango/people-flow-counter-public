@@ -1,4 +1,5 @@
 import { validateMeasurementSessionId } from '@/domain/measurementValidation'
+import { withMeasurementHistoryLock } from '@/storage/measurementHistoryLock'
 import type {
   HistorySessionV1,
   MeasurementHistoryDetail,
@@ -213,6 +214,11 @@ function checkTotals(
   )
 }
 
+function validateStoredMinutes(session: StoredSessionV1, rows: readonly MinuteRow[]) {
+  for (const row of rows) validateMinute(session, row)
+  checkTotals(session, rows)
+}
+
 function minuteRange(id: string) {
   // The next string after id bounds every compound key with exactly this sessionId.
   return IDBKeyRange.bound([id], [id + '\u0000'], false, true)
@@ -248,7 +254,11 @@ export async function updateSession(
   return transact(db, BOTH_STORES, 'readwrite', (tx, receive) => {
     const sessions = tx.objectStore('sessions')
     const minutes = tx.objectStore('minutes')
-    // IDB executes requests in registration order. These point reads finish before the parent callback.
+    // Queue minute reads before the parent callback. Only recovery reads all unchanged rows.
+    const savedMinutes =
+      session.endReason === 'unexpected-close'
+        ? minutes.getAll(minuteRange(session.sessionId))
+        : null
     const oldRows = rows.map((row) => minutes.get([session.sessionId, row.minuteStart]))
     receive(sessions.get(session.sessionId), (previous: StoredSessionV1 | undefined) => {
       if (!previous) throw new DOMException('Session no longer exists', 'NotFoundError')
@@ -265,11 +275,12 @@ export async function updateSession(
         'session identity changed',
       )
       valid(previous.checkpointAt <= session.checkpointAt, 'checkpoint moved backwards')
-      if (session.endReason === 'unexpected-close') {
+      if (savedMinutes) {
         valid(
           session.checkpointAt === previous.checkpointAt && rows.length === 0,
           'unexpected-close must retain the last saved minutes',
         )
+        validateStoredMinutes(previous, savedMinutes.result)
       }
       let unchangedIn = previous.totalIn
       let unchangedOut = previous.totalOut
@@ -307,8 +318,7 @@ export function getSession(
         return
       }
       validateStored(session)
-      for (const row of rows) validateMinute(session, row)
-      checkTotals(session, rows)
+      validateStoredMinutes(session, rows)
       result({ session, minutes: rows })
     })
   })
@@ -323,6 +333,46 @@ export function listSessions(db: IDBDatabase): Promise<StoredSessionV1[]> {
       for (const row of rows) validateStored(row)
       result(rows.reverse())
     })
+  })
+}
+
+/** A fresh lock excludes live writers for the whole scan, including commit or abort of each update. */
+export async function recoverInterruptedSessions(): Promise<void> {
+  await withMeasurementHistoryLock(async () => {
+    const db = await openMeasurementHistory()
+    try {
+      // listSessions validates the overview as a whole. Scan the primary store here so even
+      // an unindexed or invalid parent can be reported without hiding other sessions.
+      const parents = await transact<StoredSessionV1[]>(
+        db,
+        ['sessions'],
+        'readonly',
+        (tx, receive, result) => {
+          receive(tx.objectStore('sessions').getAll(), result)
+        },
+      )
+      for (const parent of parents) {
+        try {
+          validateStored(parent)
+          if (parent.status !== 'running') continue
+          const interrupted: HistorySessionV1 = {
+            ...parent,
+            status: 'interrupted',
+            endReason: 'unexpected-close',
+            revision: parent.revision + 1,
+          }
+          await updateSession(db, parent.revision, interrupted, [])
+        } catch (error) {
+          console.error(
+            'Could not recover measurement history for session',
+            parent.sessionId,
+            error,
+          )
+        }
+      }
+    } finally {
+      db.close()
+    }
   })
 }
 

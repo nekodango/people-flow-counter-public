@@ -1534,7 +1534,7 @@ describe('App Line editing integration', () => {
     vi.stubEnv('MODE', 'autosave-test')
     vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', 'true')
     const locks = stubMeasurementLocks()
-    locks.request.mockImplementationOnce(async (_name, _options, callback) => callback(null))
+    locks.held.add('people-flow-counter:measurement-history')
     const wrapper = mountApp()
     try {
       await startMeasurementSession(wrapper)

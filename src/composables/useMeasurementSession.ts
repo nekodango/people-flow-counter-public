@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, readonly, shallowRef } from 'vue'
 
 import { advanceMinuteAggregation, createMinuteAggregation } from '@/domain/minuteAggregation'
+import { recoverInterruptedSessions } from '@/storage/measurementHistory'
 import { createAutosaveLockOwner } from '@/storage/measurementHistoryLock'
 import { startMeasurementAutosave } from '@/storage/measurementAutosave'
 import type { MinuteAggregation } from '@/types/minuteAggregation'
@@ -97,7 +98,15 @@ export function useMeasurementSession({
   const latestResult = shallowRef<Readonly<MeasurementResultV1> | null>(null)
   const minuteAggregation = shallowRef<MinuteAggregation | null>(null)
   type Autosave = ReturnType<typeof startMeasurementAutosave>
-  let acquireLock: ReturnType<typeof createAutosaveLockOwner> | undefined
+  // Start recovery once at page setup. Only the writer waits for our own lock to be released.
+  const acquireLock =
+    import.meta.env.MODE === 'autosave-test' && import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
+      ? createAutosaveLockOwner(
+          recoverInterruptedSessions().catch((error: unknown) => {
+            console.error('Could not check for interrupted measurement history', error)
+          }),
+        )
+      : null
   const runningSave = shallowRef<Autosave | null>(null)
   const resultSave = shallowRef<Autosave | null>(null)
   onScopeDispose(() => runningSave.value?.dispose(), true)
@@ -127,11 +136,7 @@ export function useMeasurementSession({
     resetLineCrossing()
     frameCutoff = startMonotonicMs
     minuteAggregation.value = aggregation
-    if (
-      import.meta.env.MODE === 'autosave-test' &&
-      import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
-    ) {
-      acquireLock ??= createAutosaveLockOwner()
+    if (acquireLock) {
       runningSave.value = startMeasurementAutosave(
         aggregation,
         session.sourceKind,

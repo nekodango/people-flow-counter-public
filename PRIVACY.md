@@ -34,7 +34,9 @@ In a designated test build with autosave enabled, the browser writes aggregate r
 
 Only one tab at a time can save measurements to the same test site in a browser profile. If another tab holds the save lock, or the browser cannot provide it, the app displays a notice and keeps that measurement in page memory until you reload or close the page. A new measurement can try to save again.
 
-Committed checkpoints survive a reload in the same browser profile and site. Closing or hiding the page can interrupt the final save. The test app has no history viewer or individual deletion control. To erase test results, close the test tabs and remove the test site's data in browser settings. This also clears other data for that site.
+Committed checkpoints survive a reload in the same browser profile and site. Closing or hiding the page can interrupt the final save. When the test page opens and can acquire the save lock, it checks unfinished records and marks valid ones as interrupted at their last saved checkpoint. The end time stays unknown, including when the final save failed.
+
+The test app has no history viewer or individual deletion control. To erase test results, close the test tabs and remove the test site's data in browser settings. This also clears other data for that site.
 
 ## 日本語
 
@@ -72,4 +74,6 @@ Betaのアプリコードにはアクセス解析・テレメトリーの組み�
 
 同じブラウザプロファイルの同じテストサイトで、同時に保存できるのは1つのタブです。別タブが保存用ロックを使用中の場合やブラウザがロックを取得できない場合は、その計測が保存できないことを画面に表示します。結果はページのメモリ内にのみ保持され、再読み込みやタブを閉じると失われます。新しい計測では改めて保存を試みます。
 
-保存が完了した分は、同じブラウザプロファイルで同じサイトを再読み込みしても残ります。ページを閉じたり非表示にしたりすると、最後の書込みが完了しない場合があります。テストアプリには履歴の閲覧・個別削除画面はありません。消去するにはテストサイトのタブを閉じ、ブラウザの設定でそのサイトのデータを削除してください。そのサイトの他のデータも消去されます。
+保存が完了した分は、同じブラウザプロファイルで同じサイトを再読み込みしても残ります。ページを閉じたり非表示にしたりすると、最後の書込みが完了しない場合があります。テストページを開いた際に保存用ロックを取得できた場合は、未完了の履歴を確認し、整合性の取れた計測結果を最後の保存済みチェックポイントまでの中断記録として確定します。最終保存が失敗した場合も含め、終了時刻は不明のままです。
+
+テストアプリには履歴の閲覧・個別削除画面はありません。消去するにはテストサイトのタブを閉じ、ブラウザの設定でそのサイトのデータを削除してください。そのサイトの他のデータも消去されます。

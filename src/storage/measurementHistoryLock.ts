@@ -12,11 +12,10 @@ export async function withMeasurementHistoryLock(work: () => Promise<void>): Pro
 }
 
 /** Successive measurements in one tab can overlap while an older final save drains. */
-export function createAutosaveLockOwner() {
+export function createAutosaveLockOwner(previousRequest = Promise.resolve()) {
   let writers = 0
   let acquired: Promise<boolean>
   let releaseLock: () => void
-  let previousRequest = Promise.resolve()
 
   function leave() {
     if (--writers === 0) releaseLock()
