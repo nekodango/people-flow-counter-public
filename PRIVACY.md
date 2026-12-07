@@ -1,6 +1,6 @@
 # People Flow Counter · Privacy notice
 
-This notice covers the online Beta when you use your own camera. Your browser processes the video and counts crossings on your device. It connects to the app host to load the page and to Google’s model service to obtain MoveNet. [日本語](#日本語)
+The following describes the public online Beta when you use your own camera. Your browser processes the video and counts crossings on your device. It connects to the app host to load the page and to Google’s model service to obtain MoveNet. [日本語](#日本語)
 
 ## What happens when you start the camera?
 
@@ -12,7 +12,7 @@ The app does not send camera video, individual frames, pose data, or tracking ID
 
 - While the camera runs, the page holds the live stream and temporary detection and tracking data. The camera selector uses device IDs and labels supplied by the browser. The debug view can show recent crossing events, including direction, temporary tracking ID, and time.
 - During measurement the page holds the start time, counting line, IN direction, and running counts. The latest finished result contains a random session ID, start and end times, reason for ending, input type, line and direction settings, counts in each direction and their total, and version information. It contains no images, poses, tracking IDs, camera device IDs, or event log.
-- Stopping the camera leaves the finished result available. Starting another session resets the live counts. Finishing that session replaces the previous result. Reloading or closing the page clears it. The app does not transmit results, write them to persistent storage, keep a session history, or export QR codes.
+- Stopping the camera leaves the finished result available. Starting another session resets the live counts. Finishing that session replaces the previous result. Reloading or closing the page clears it. The public Beta keeps results in page memory only. It does not transmit results or export QR codes.
 
 ## Which services receive requests?
 
@@ -28,9 +28,15 @@ The Beta app code contains no analytics or telemetry integration and calls no ex
 
 Consider who is in view before starting the camera. Aim it only at the area you need, inform people who may appear, and obtain permission where required. Follow local laws and the facility’s rules. The Beta can miss crossings or count them incorrectly. Do not use it as the sole basis for safety-critical decisions.
 
+## What changes in an opt-in autosave test?
+
+In a designated test build with autosave enabled, the browser writes aggregate results to the test site's IndexedDB. The public Beta has autosave turned off. Test records include a random session ID, start time, start time zone, source type, IN and OUT totals, and the counts, measurement duration and observed duration for each minute. They also include session status, end time and reason when available, the last checkpoint, save time and format and revision numbers. Video, poses, tracking IDs, event logs and free text stay out of these records. Results stay on this device.
+
+Committed checkpoints survive a reload in the same browser profile and site. Closing or hiding the page can interrupt the final save. The test app has no history viewer or individual deletion control. To erase test results, close the test tabs and remove the test site's data in browser settings. This also clears other data for that site.
+
 ## 日本語
 
-この説明は、ご自身のカメラでPeople Flow CounterのオンラインBetaを試す場合を対象としています。映像の処理と通過回数の集計はお使いの端末のブラウザ内で行います。ページの読み込みにはアプリ配信元、MoveNetモデルの取得にはGoogleのモデル配信元との通信が発生します。
+この説明は、ご自身のカメラでPeople Flow Counterの公開オンラインBetaを試す場合を対象としています。映像の処理と通過回数の集計はお使いの端末のブラウザ内で行います。ページの読み込みにはアプリ配信元、MoveNetモデルの取得にはGoogleのモデル配信元との通信が発生します。
 
 ### カメラを開始するとどうなりますか？
 
@@ -42,7 +48,7 @@ Consider who is in view before starting the camera. Aim it only at the area you 
 
 - カメラ動作中は映像ストリームと検出・追跡用の一時データを扱います。カメラ選択にはブラウザが提供するカメラの機器IDと名称を使います。詳細表示では、最近の通過イベントの方向・一時的な追跡ID・時刻を確認できます。
 - 計測中は開始時刻、判定線、INの方向、進行中のカウントを保持します。直前の計測結果には、ランダムな計測セッションID、開始・終了時刻、終了理由、入力種別、判定線と方向の設定、方向別の回数と合計、バージョン情報が含まれます。映像・姿勢情報・追跡ID・カメラの機器ID・通過イベントログは結果に含まれません。
-- カメラを止めても終了した計測の結果は残ります。次の計測を開始するとカウンターが0に戻り、その計測を終了すると直前の結果が置き換わります。ページを再読み込みするか閉じると結果は失われます。アプリに結果の外部送信・永続保存・計測履歴の保存・QR出力の機能はありません。
+- カメラを止めても終了した計測の結果は残ります。次の計測を開始するとカウンターが0に戻り、その計測を終了すると直前の結果が置き換わります。ページを再読み込みするか閉じると結果は失われます。公開Betaの計測結果はページのメモリ内でのみ保持されます。結果の外部送信やQR出力は行いません。
 
 ### どこに通信しますか？
 
@@ -57,3 +63,9 @@ Betaのアプリコードにはアクセス解析・テレメトリーの組み�
 ### カメラに第三者が映るとき
 
 カメラを開始する前に、誰が映るかを確認してください。撮影範囲を必要な場所に絞り、映り得る方には利用目的を知らせ、必要に応じて許可を得てください。地域の法令や施設の規則を守ってください。Betaの計測値には見逃しや誤検出があり、精度は保証されません。安全に関わる判断には計測値を単独で使わないでください。
+
+### 自動保存を有効にしたテスト環境での取り扱い
+
+専用テストビルドで自動保存を有効にすると、ブラウザはテストサイトのIndexedDBに集計結果を書き込みます。公開Betaでは自動保存はOFFです。保存する項目はランダムな計測ID、開始時刻、開始時のタイムゾーン、入力種別、IN・OUTの合計、各分の人数・計測時間・観測時間です。計測状態、確定できた終了時刻と理由、チェックポイント、保存時刻、形式の版とrevisionも記録します。映像・姿勢情報・追跡ID・イベント履歴・自由記述は保存しません。結果は端末内に留まります。
+
+保存が完了した分は、同じブラウザプロファイルで同じサイトを再読み込みしても残ります。ページを閉じたり非表示にしたりすると、最後の書込みが完了しない場合があります。テストアプリには履歴の閲覧・個別削除画面はありません。消去するにはテストサイトのタブを閉じ、ブラウザの設定でそのサイトのデータを削除してください。そのサイトの他のデータも消去されます。

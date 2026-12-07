@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { nextTick, type Ref, type ShallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,6 +15,7 @@ import PoseOverlay from '@/components/PoseOverlay.vue'
 import { useMeasurementSession } from '@/composables/useMeasurementSession'
 import type { UsePoseDetectionOptions } from '@/composables/usePoseDetection'
 import type { PoseDetectorFactory, PoseDetectorLike } from '@/ml/createMoveNetDetector'
+import * as history from '@/storage/measurementHistory'
 import type { CameraError, CameraStatus } from '@/types/camera'
 import type { MeasurementResultV1 } from '@/types/measurement'
 import type { DetectedPose, PoseDetectorError } from '@/types/pose'
@@ -1525,6 +1527,47 @@ describe('App Line editing integration', () => {
     await nextTick()
     expect(button().element.disabled).toBe(true)
     wrapper.unmount()
+  })
+
+  it('shows the result before a final commit, reports failure, and updates only after retry', async () => {
+    vi.stubEnv('MODE', 'autosave-test')
+    vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', 'true')
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const wrapper = mountApp()
+    try {
+      await startMeasurementSession(wrapper)
+      const status = () => wrapper.get('.measurement-save-status').text()
+      await vi.waitFor(() => expect(status()).toContain('端末に保存済み'))
+      let failWrite!: (reason: Error) => void
+      const update = vi.spyOn(history, 'updateSession').mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            failWrite = reject
+          }),
+      )
+      await publishAToBCrossing()
+      await measurementSessionButton(wrapper).trigger('click')
+      expect(wrapper.get('.measurement-result-counts').text()).toContain('IN 1')
+      expect(status()).toContain('端末に保存中')
+      expect(status()).not.toContain('端末に保存済み')
+
+      await vi.waitFor(() => expect(update).toHaveBeenCalledOnce())
+      failWrite(new Error('Cannot save final checkpoint'))
+      await vi.waitFor(() => expect(status()).toContain('端末への保存に失敗'))
+      expect(status()).toContain('保存できた範囲')
+      await wrapper.get('.locale-selector select').setValue('en')
+      expect(status()).toContain('Could not save on this device')
+      expect(status()).toContain('Saved through')
+      vi.advanceTimersByTime(5000)
+      await vi.waitFor(() => expect(status()).toContain('Saved on this device'))
+      expect(wrapper.get('.measurement-result-counts').text()).toContain('IN 1')
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('auto-finishes once on page hidden and keeps the first reason in a source-loss race', async () => {

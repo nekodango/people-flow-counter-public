@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import type { MeasurementSaveState } from '@/storage/measurementAutosave'
 import type { SupportedLocale } from '@/i18n'
 import { presentMeasurementResult } from '@/presentation/measurementResultPresentation'
 import type { LineCrossingDirection } from '@/types/lineCrossing'
@@ -18,6 +19,8 @@ const props = withDefaults(
     sessionRunning?: boolean
     sessionStartDisabled?: boolean
     counterResetDisabled?: boolean
+    runningSaveState?: MeasurementSaveState | null
+    resultSaveState?: MeasurementSaveState | null
     latestResult?: Readonly<MeasurementResultV1> | null
   }>(),
   {
@@ -56,6 +59,13 @@ const sessionStatusMessage = computed(() => {
     return t('measurement.autoFinish.inferenceFailed')
   }
   return null
+})
+
+const saveState = computed(() => props.runningSaveState ?? props.resultSaveState)
+const savedThrough = computed(() => {
+  const state = saveState.value
+  if (!state || state.savedThrough === null) return null
+  return new Date(state.savedThrough).toLocaleString(locale.value, { timeZone: state.timeZone })
 })
 
 function handleSessionAction(): void {
@@ -168,6 +178,19 @@ async function confirmReset(): Promise<void> {
       </button>
       <p v-if="sessionRunning" class="measurement-lock-helper">
         {{ t('measurement.runningLock') }}
+      </p>
+    </div>
+
+    <div v-if="saveState" class="measurement-save-status">
+      <p :role="saveState.phase === 'failed' ? 'alert' : undefined">
+        {{ t(`measurement.save.${saveState.phase}`) }}
+        <span v-if="savedThrough">{{ t('measurement.save.through', { time: savedThrough }) }}</span>
+        <span v-else-if="saveState.phase === 'failed'">{{ t('measurement.save.none') }}</span>
+      </p>
+      <p v-if="runningSaveState && resultSaveState && resultSaveState.phase !== 'saved'">
+        {{
+          t('measurement.save.previous', { status: t(`measurement.save.${resultSaveState.phase}`) })
+        }}
       </p>
     </div>
 
