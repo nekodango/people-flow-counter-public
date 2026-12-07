@@ -70,6 +70,8 @@ const {
   downshiftReason,
   reconfigurationState,
   reconfigurationError,
+  getStartedInferenceSequence,
+  getPublishedInferenceSequence,
   setVideoElement,
 } = usePoseDetection()
 
@@ -97,7 +99,11 @@ const {
   reset: resetLineCrossing,
   resume: resumeLineCrossing,
   setLine: setLineCrossingLine,
-} = useLineCrossing({ line: line.value })
+} = useLineCrossing({
+  line: line.value,
+  onAcceptedFrame: (events, timestamp) => recordCrossingEvents(events, timestamp),
+  onReset: () => resetObservation(),
+})
 
 const {
   aToBCount,
@@ -116,6 +122,8 @@ const {
   isRunning: isMeasurementRunning,
   latestResult,
   start: startMeasurementSession,
+  acceptsFrameTimestamp,
+  resetObservation,
   recordCrossingEvents,
   finish: finishMeasurementSession,
 } = useMeasurementSession({
@@ -137,6 +145,7 @@ const cameraVideoHeight = ref(0)
 const cameraColumn = ref<HTMLElement | null>(null)
 const countingLineControls = ref<InstanceType<typeof CountingLineControls> | null>(null)
 let appUnmounting = false
+let inferenceSequenceAtBoundary = -1
 
 const cameraVideoSource = computed<VideoSource>(() => ({
   kind: 'camera',
@@ -312,13 +321,13 @@ watch(poseContinuityEpoch, () => resetLineCrossing(), { flush: 'sync' })
 watch(
   [poses, sourceWidth, sourceHeight, inferenceTimestamp],
   ([nextPoses, nextSourceWidth, nextSourceHeight, nextInferenceTimestamp]) => {
-    const events = processPoses(
-      nextPoses,
-      nextSourceWidth,
-      nextSourceHeight,
-      nextInferenceTimestamp,
-    )
-    recordCrossingEvents(events)
+    if (nextInferenceTimestamp === null) {
+      if (nextSourceWidth <= 0 || nextSourceHeight <= 0) resetLineCrossing()
+      return
+    }
+    if (!acceptsFrameTimestamp(nextInferenceTimestamp)) return
+    if (getPublishedInferenceSequence() <= inferenceSequenceAtBoundary) return
+    processPoses(nextPoses, nextSourceWidth, nextSourceHeight, nextInferenceTimestamp)
   },
   { flush: 'post' },
 )
@@ -365,11 +374,13 @@ function startMeasurement(): void {
       end: { x: line.value.p2.x, y: line.value.p2.y },
     },
   })
+  inferenceSequenceAtBoundary = getStartedInferenceSequence()
 }
 
 function finishMeasurement(reason: MeasurementEndReason): void {
   if (!isMeasurementRunning.value) return
   finishMeasurementSession(reason)
+  inferenceSequenceAtBoundary = getStartedInferenceSequence()
 }
 
 function handleDirectionReverse(): void {

@@ -18,6 +18,8 @@ export interface LineCrossingEngineLike {
 export interface UseLineCrossingOptions {
   engine?: LineCrossingEngineLike
   line?: NormalizedLineSegment
+  onAcceptedFrame?: (events: readonly LineCrossingEvent[], timestamp: number) => void
+  onReset?: () => void
   maximumEventLogLength?: number
 }
 
@@ -53,6 +55,7 @@ export function useLineCrossing(options: UseLineCrossingOptions = {}) {
   let lastSourceHeight: number | null = null
 
   function reset(): void {
+    options.onReset?.()
     engine.reset()
     events.value = []
     eventLog.value = []
@@ -145,6 +148,7 @@ export function useLineCrossing(options: UseLineCrossingOptions = {}) {
       eventLog.value = [...eventLog.value, ...result.events].slice(-maximumEventLogLength)
     }
 
+    if (result.accepted) options.onAcceptedFrame?.(result.events, inferenceTimestamp)
     return result.events
   }
 

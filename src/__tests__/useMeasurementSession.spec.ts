@@ -5,6 +5,7 @@ import {
   MeasurementResultValidationError,
 } from '@/domain/measurementResult'
 import {
+  type MeasurementCounterOperations,
   MeasurementSessionActionError,
   useMeasurementSession,
 } from '@/composables/useMeasurementSession'
@@ -18,9 +19,7 @@ import type {
 } from '@/types/measurement'
 
 const START_A = '2026-08-30T05:10:20.123Z'
-const END_A = '2026-08-30T05:40:20.123Z'
 const START_B = '2026-08-30T06:10:20.123Z'
-const END_B = '2026-08-30T06:40:20.123Z'
 
 function createStartInput(): StartMeasurementInput {
   return {
@@ -77,7 +76,7 @@ interface HarnessOptions {
 
 function createHarness({
   ids = ['session-a'],
-  timestamps = [START_A, END_A],
+  timestamps = [START_A],
   appVersion = '0.1.0-test',
   initialCounts = { aToB: 7, bToA: 4 },
 }: HarnessOptions = {}) {
@@ -89,11 +88,12 @@ function createHarness({
     operationLog.push(`counter-reset:${session.state.value.status}`)
     rawCounts = { aToB: 0, bToA: 0 }
   })
-  const addEvents = vi.fn<(events: readonly LineCrossingEvent[]) => void>((events) => {
+  const addEvents = vi.fn<MeasurementCounterOperations['addEvents']>((events) => {
     for (const event of events) {
       if (event.direction === 'A_TO_B') rawCounts.aToB += 1
       else rawCounts.bToA += 1
     }
+    return events
   })
   const getRawCounts = vi.fn<() => MeasurementRawCountsV1>(() => ({ ...rawCounts }))
   const resetLineCrossing = vi.fn<() => void>(() => {
@@ -110,11 +110,13 @@ function createHarness({
     return timestamp
   })
 
+  let monotonicMs = 0
   const session = useMeasurementSession({
     counter: { reset: resetCounter, addEvents, getRawCounts },
     resetLineCrossing,
     createSessionId,
     now,
+    monotonicNow: () => monotonicMs,
     appVersion,
   })
 
@@ -127,6 +129,9 @@ function createHarness({
     createSessionId,
     now,
     operationLog,
+    setTime: (ms: number) => {
+      monotonicMs = ms
+    },
     getCounts: (): MeasurementRawCountsV1 => ({ ...rawCounts }),
   }
 }
@@ -195,7 +200,7 @@ describe('useMeasurementSession', () => {
   it('uses the build-time application version when none is injected', () => {
     const counter = {
       reset: vi.fn<() => void>(),
-      addEvents: vi.fn<(events: readonly LineCrossingEvent[]) => void>(),
+      addEvents: vi.fn<MeasurementCounterOperations['addEvents']>((events) => events),
       getRawCounts: vi.fn<() => MeasurementRawCountsV1>(() => ({ aToB: 0, bToA: 0 })),
     }
     const session = useMeasurementSession({
@@ -306,13 +311,14 @@ describe('useMeasurementSession', () => {
   })
 
   it('gates crossing events before Start and after Finish without adding another dedupe layer', () => {
-    const { session, addEvents } = createHarness()
+    const { session, addEvents, setTime } = createHarness()
     const events = [crossingEvent('A_TO_B', 1, 100)]
 
     session.recordCrossingEvents(events)
     expect(addEvents).not.toHaveBeenCalled()
 
     session.start(createStartInput())
+    setTime(100)
     session.recordCrossingEvents(events)
     expect(addEvents).toHaveBeenCalledOnce()
     expect(addEvents).toHaveBeenLastCalledWith(events)
@@ -346,8 +352,9 @@ describe('useMeasurementSession', () => {
   ] as const)(
     'finishes with raw counts and factory-derived %s mapping',
     (inDirection, inCount, outCount) => {
-      const { session, getCounts, resetCounter } = createHarness()
+      const { session, getCounts, resetCounter, setTime } = createHarness()
       session.start({ ...createStartInput(), directionMapping: { inDirection } })
+      setTime(100)
       session.recordCrossingEvents([
         crossingEvent('A_TO_B', 1, 100),
         crossingEvent('A_TO_B', 2, 100),
@@ -387,17 +394,16 @@ describe('useMeasurementSession', () => {
     expect(resetLineCrossing).not.toHaveBeenCalled()
   })
 
-  it('keeps Finish failure atomic when the clock moves before Session start', () => {
-    const { session, getCounts, resetCounter, resetLineCrossing } = createHarness({
-      timestamps: [END_A, START_A],
-    })
+  it('keeps Finish failure atomic when the monotonic clock moves before Session start', () => {
+    const { session, getCounts, resetCounter, resetLineCrossing, setTime } = createHarness()
+    setTime(50)
     session.start(createStartInput())
+    setTime(100)
     session.recordCrossingEvents([crossingEvent('A_TO_B', 1, 100)])
     const countsBeforeFinish = getCounts()
 
-    const error = getResultValidationError(() => session.finish('page-hidden'))
-
-    expect(error.code).toBe('invalid-time-range')
+    setTime(49)
+    expect(() => session.finish('page-hidden')).toThrow(RangeError)
     expect(session.state.value.status).toBe('running')
     expect(session.latestResult.value).toBeNull()
     expect(getCounts()).toEqual(countsBeforeFinish)
@@ -406,12 +412,13 @@ describe('useMeasurementSession', () => {
   })
 
   it('retains Result A during Session B and replaces it only after Finish B', () => {
-    const { session, getCounts } = createHarness({
+    const { session, getCounts, setTime } = createHarness({
       ids: ['session-a', 'session-b'],
-      timestamps: [START_A, END_A, START_B, END_B],
+      timestamps: [START_A, START_B],
     })
 
     session.start(createStartInput())
+    setTime(100)
     session.recordCrossingEvents([crossingEvent('A_TO_B', 1, 100)])
     const resultA = session.finish('user-finish')
 
@@ -419,6 +426,7 @@ describe('useMeasurementSession', () => {
     expect(getCounts()).toEqual({ aToB: 0, bToA: 0 })
     expect(session.latestResult.value).toBe(resultA)
 
+    setTime(200)
     session.recordCrossingEvents([crossingEvent('B_TO_A', 2, 200)])
     const resultB = session.finish('source-lost')
 

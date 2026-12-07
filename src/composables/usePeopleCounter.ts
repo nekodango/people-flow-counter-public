@@ -21,7 +21,8 @@ export function usePeopleCounter() {
   )
   const total = computed(() => aToBCount.value + bToACount.value)
 
-  function addEvents(events: readonly LineCrossingEvent[]): void {
+  function addEvents(events: readonly LineCrossingEvent[]): LineCrossingEvent[] {
+    const accepted: LineCrossingEvent[] = []
     for (const event of events) {
       if (latestEventTimestamp === null || event.timestamp > latestEventTimestamp) {
         latestEventTimestamp = event.timestamp
@@ -39,7 +40,9 @@ export function usePeopleCounter() {
       } else {
         bToACount.value += 1
       }
+      accepted.push(event)
     }
+    return accepted
   }
 
   function reverseDirection(): void {

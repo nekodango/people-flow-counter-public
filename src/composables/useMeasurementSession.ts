@@ -1,5 +1,7 @@
 import { computed, readonly, shallowRef } from 'vue'
 
+import { advanceMinuteAggregation, createMinuteAggregation } from '@/domain/minuteAggregation'
+import type { MinuteAggregation } from '@/types/minuteAggregation'
 import { createMeasurementResultV1 } from '@/domain/measurementResult'
 import {
   createMeasurementConfigurationSnapshot,
@@ -19,7 +21,7 @@ import type {
 
 export interface MeasurementCounterOperations {
   readonly reset: () => void
-  readonly addEvents: (events: readonly LineCrossingEvent[]) => void
+  readonly addEvents: (events: readonly LineCrossingEvent[]) => readonly LineCrossingEvent[]
   readonly getRawCounts: () => MeasurementRawCountsV1
 }
 
@@ -27,6 +29,7 @@ export interface MeasurementSessionDependencies {
   readonly counter: MeasurementCounterOperations
   readonly resetLineCrossing: () => void
   readonly createSessionId?: () => string
+  readonly monotonicNow?: () => number
   readonly now?: () => string
   readonly appVersion?: string
 }
@@ -85,10 +88,13 @@ export function useMeasurementSession({
   resetLineCrossing,
   createSessionId = createDefaultSessionId,
   now = createDefaultTimestamp,
+  monotonicNow = () => performance.now(),
   appVersion = __APP_VERSION__,
 }: MeasurementSessionDependencies) {
   const state = shallowRef<MeasurementSessionState>(IDLE_STATE)
   const latestResult = shallowRef<Readonly<MeasurementResultV1> | null>(null)
+  const minuteAggregation = shallowRef<MinuteAggregation | null>(null)
+  let frameCutoff = -Infinity
   const isRunning = computed(() => state.value.status === 'running')
 
   function start(input: StartMeasurementInput): Readonly<RunningMeasurementSession> {
@@ -99,30 +105,76 @@ export function useMeasurementSession({
       )
     }
 
-    const session = createRunningSessionSnapshot(input, createSessionId(), now(), appVersion)
+    const sessionId = createSessionId()
+    const startedAt = now()
+    const startMonotonicMs = monotonicNow()
+    const session = createRunningSessionSnapshot(input, sessionId, startedAt, appVersion)
+    const aggregation = createMinuteAggregation({
+      sessionId: session.sessionId,
+      startedAt: Date.parse(session.startedAt),
+      startMonotonicMs,
+      inDirection: session.directionMapping.inDirection,
+    })
 
     counter.reset()
     resetLineCrossing()
+    frameCutoff = startMonotonicMs
+    minuteAggregation.value = aggregation
     state.value = Object.freeze({ status: 'running', session })
     return session
   }
 
-  function recordCrossingEvents(events: readonly LineCrossingEvent[]): void {
-    if (state.value.status !== 'running') return
-    counter.addEvents(events)
+  function acceptsFrameTimestamp(timestamp: number): boolean {
+    return Number.isFinite(timestamp) && timestamp >= frameCutoff
+  }
+
+  function recordCrossingEvents(events: readonly LineCrossingEvent[], observation?: number): void {
+    const aggregation = minuteAggregation.value
+    if (!isRunning.value || !aggregation) return
+    const checkpointMonotonicMs = monotonicNow()
+    if (
+      observation !== undefined &&
+      (!acceptsFrameTimestamp(observation) || observation > checkpointMonotonicMs)
+    )
+      return
+    const acceptedEvents = counter.addEvents(
+      events.filter(
+        (event) =>
+          acceptsFrameTimestamp(event.timestamp) && event.timestamp <= checkpointMonotonicMs,
+      ),
+    )
+    minuteAggregation.value = advanceMinuteAggregation(aggregation, {
+      checkpointMonotonicMs,
+      acceptedEvents,
+      observation,
+    })
+  }
+
+  function resetObservation(): void {
+    if (isRunning.value && minuteAggregation.value) {
+      minuteAggregation.value = advanceMinuteAggregation(minuteAggregation.value, {
+        checkpointMonotonicMs: monotonicNow(),
+        observation: null,
+      })
+    }
   }
 
   function finish(reason: MeasurementEndReason): Readonly<MeasurementResultV1> {
     const currentState = state.value
-    if (currentState.status !== 'running') {
+    if (currentState.status !== 'running' || !minuteAggregation.value) {
       throw new MeasurementSessionActionError('not-running', 'No measurement session is running')
     }
 
     const session = currentState.session
+    const finishedAt = monotonicNow()
+    const finalAggregation = advanceMinuteAggregation(minuteAggregation.value, {
+      checkpointMonotonicMs: finishedAt,
+      observation: null,
+    })
     const result = createMeasurementResultV1({
       sessionId: session.sessionId,
       startedAt: session.startedAt,
-      endedAt: now(),
+      endedAt: new Date(finalAggregation.checkpointAt).toISOString(),
       endReason: reason,
       sourceKind: session.sourceKind,
       rawCounts: counter.getRawCounts(),
@@ -133,6 +185,8 @@ export function useMeasurementSession({
       appVersion: session.appVersion,
     })
 
+    minuteAggregation.value = finalAggregation
+    frameCutoff = finishedAt
     state.value = IDLE_STATE
     resetLineCrossing()
     latestResult.value = result
@@ -143,6 +197,9 @@ export function useMeasurementSession({
     state: readonly(state),
     isRunning,
     latestResult: readonly(latestResult),
+    minuteAggregation: readonly(minuteAggregation),
+    acceptsFrameTimestamp,
+    resetObservation,
     start,
     recordCrossingEvents,
     finish,

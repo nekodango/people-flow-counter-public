@@ -32,6 +32,7 @@ function pose(timestamp: number): DetectedPose {
 function createHarness() {
   const engine = {
     processFrame: vi.fn<LineCrossingEngineLike['processFrame']>().mockReturnValue({
+      accepted: true,
       events: [crossingEvent],
       debug: { line: null, deadBandPx: 0, tracks: [], latestCrossingPoint: null },
     }),

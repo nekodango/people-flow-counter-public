@@ -2,6 +2,7 @@ import { effectScope } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 
 import { type LineCrossingEngineLike, useLineCrossing } from '@/composables/useLineCrossing'
+import { useMeasurementSession } from '@/composables/useMeasurementSession'
 import { usePeopleCounter } from '@/composables/usePeopleCounter'
 import type { DetectedPose } from '@/types/pose'
 import type { LineCrossingEvent, LineCrossingFrameResult } from '@/types/lineCrossing'
@@ -32,6 +33,7 @@ function pose(trackingId: number, timestamp: number): DetectedPose {
 
 function createHarness(events: LineCrossingEvent[]) {
   const result: LineCrossingFrameResult = {
+    accepted: true,
     events,
     debug: { line: null, deadBandPx: 0, tracks: [], latestCrossingPoint: null },
   }
@@ -56,6 +58,46 @@ function createHarness(events: LineCrossingEvent[]) {
 }
 
 describe('People Counter integration', () => {
+  it.each(['A_TO_B', 'B_TO_A'] as const)(
+    'keeps %s totals in sync for simultaneous crossings, replay and out-of-order delivery',
+    (inDirection) => {
+      const counter = usePeopleCounter()
+      if (inDirection === 'B_TO_A') counter.reverseDirection()
+      let time = 500
+      const session = useMeasurementSession({
+        counter: {
+          addEvents: counter.addEvents,
+          reset: counter.resetCounts,
+          getRawCounts: () => ({ aToB: counter.aToBCount.value, bToA: counter.bToACount.value }),
+        },
+        resetLineCrossing: () => {},
+        monotonicNow: () => time,
+        now: () => '2026-08-30T12:00:00.000Z',
+      })
+      session.start({
+        sourceKind: 'camera',
+        directionMapping: { inDirection },
+        countingLine: { start: { x: 0, y: 0.5 }, end: { x: 1, y: 0.5 } },
+      })
+      time = 700
+      const batch = [event(1, 'A_TO_B'), event(2, 'B_TO_A'), event(3, 'A_TO_B')]
+      for (const events of [batch, batch, [{ ...event(4, 'A_TO_B'), timestamp: 600 }]]) {
+        session.recordCrossingEvents(events)
+        const snapshot = session.minuteAggregation.value!
+        expect(counter.total.value).toBe(3)
+        expect(snapshot.totalIn).toBe(counter.inCount.value)
+        expect(snapshot.totalOut).toBe(counter.outCount.value)
+        expect(snapshot.minutes).toMatchObject([{ in: snapshot.totalIn, out: snapshot.totalOut }])
+      }
+      const result = session.finish('user-finish')
+      expect(result.derivedCounts).toEqual({
+        in: counter.inCount.value,
+        out: counter.outCount.value,
+        total: 3,
+      })
+    },
+  )
+
   it('adds every crossing event from the same inference frame once', () => {
     const harness = createHarness([event(1, 'A_TO_B'), event(2, 'B_TO_A')])
 

@@ -67,6 +67,7 @@ export interface LineCrossingDebugSnapshot {
 }
 
 export interface LineCrossingFrameResult {
+  accepted: boolean
   events: LineCrossingEvent[]
   debug: LineCrossingDebugSnapshot
 }
