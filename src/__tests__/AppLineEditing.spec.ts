@@ -21,6 +21,7 @@ import type { MeasurementResultV1 } from '@/types/measurement'
 import type { DetectedPose, PoseDetectorError } from '@/types/pose'
 import type { PosePerformancePhase } from '@/types/posePerformance'
 import type { SupportedLocale } from '@/i18n'
+import { stubMeasurementLocks } from './testMeasurementLocks'
 import { createTestI18nGlobal } from './testI18n'
 
 function mountApp(options: { attachTo?: string | Element } = {}, locale: SupportedLocale = 'ja') {
@@ -1529,9 +1530,34 @@ describe('App Line editing integration', () => {
     wrapper.unmount()
   })
 
+  it('shows memory-only status in both languages during measurement and on its result', async () => {
+    vi.stubEnv('MODE', 'autosave-test')
+    vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', 'true')
+    const locks = stubMeasurementLocks()
+    locks.request.mockImplementationOnce(async (_name, _options, callback) => callback(null))
+    const wrapper = mountApp()
+    try {
+      await startMeasurementSession(wrapper)
+      const status = () => wrapper.get('.measurement-save-status [role="alert"]').text()
+      await vi.waitFor(() => expect(status()).toContain('この計測は端末に保存できません'))
+      await publishAToBCrossing()
+      await wrapper.get('.locale-selector select').setValue('en')
+      expect(status()).toContain('Autosave is unavailable for this measurement')
+      await measurementSessionButton(wrapper).trigger('click')
+      expect(status()).toContain('page memory only')
+      expect(wrapper.get('.measurement-result-counts').text()).toContain('IN 1')
+      expect(wrapper.get('.measurement-save-status').text()).not.toContain('Saved on this device')
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('shows the result before a final commit, reports failure, and updates only after retry', async () => {
     vi.stubEnv('MODE', 'autosave-test')
     vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', 'true')
+    stubMeasurementLocks()
     vi.stubGlobal('indexedDB', new IDBFactory())
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })

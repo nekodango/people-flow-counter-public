@@ -96,6 +96,7 @@ export const ja = {
     running: '計測中',
     runningLock: '計測中はカメラ・判定線・IN/OUT方向を変更できません',
     save: {
+      unavailable: 'この計測は端末に保存できません。結果はこのページのメモリ内にのみ保持されます。',
       saving: '端末に保存中',
       saved: '端末に保存済み',
       failed: '端末への保存に失敗しました。',

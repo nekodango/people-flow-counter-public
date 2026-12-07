@@ -182,7 +182,11 @@ async function confirmReset(): Promise<void> {
     </div>
 
     <div v-if="saveState" class="measurement-save-status">
-      <p :role="saveState.phase === 'failed' ? 'alert' : undefined">
+      <p
+        :role="
+          saveState.phase === 'failed' || saveState.phase === 'unavailable' ? 'alert' : undefined
+        "
+      >
         {{ t(`measurement.save.${saveState.phase}`) }}
         <span v-if="savedThrough">{{ t('measurement.save.through', { time: savedThrough }) }}</span>
         <span v-else-if="saveState.phase === 'failed'">{{ t('measurement.save.none') }}</span>

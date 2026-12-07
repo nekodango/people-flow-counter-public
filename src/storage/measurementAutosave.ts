@@ -7,7 +7,7 @@ import type { MinuteAggregation } from '@/types/minuteAggregation'
 const RETRY_DELAYS_MS = [5_000, 15_000, 30_000]
 
 export interface MeasurementSaveState {
-  readonly phase: 'saving' | 'saved' | 'failed'
+  readonly phase: 'saving' | 'saved' | 'failed' | 'unavailable'
   readonly savedThrough: number | null
   readonly timeZone: string
 }
@@ -55,6 +55,7 @@ export function startMeasurementAutosave(
   aggregation: MinuteAggregation,
   sourceKind: MeasurementSourceKind,
   takeCheckpoint: () => MinuteAggregation,
+  acquireLock: () => Promise<(() => void) | null>,
 ) {
   const timeZone = startTimeZone()
   const state = shallowRef<MeasurementSaveState>({ phase: 'saving', savedThrough: null, timeZone })
@@ -63,6 +64,7 @@ export function startMeasurementAutosave(
   let committed: Snapshot | null = null
   let revision = -1
   let db: IDBDatabase | null = null
+  let releaseLock: (() => void) | null = null
   let disposed = false
   let writing = false
   let failures = 0
@@ -77,7 +79,14 @@ export function startMeasurementAutosave(
     db = null
   }
 
+  function closeWriter() {
+    closeConnection()
+    releaseLock?.()
+    releaseLock = null
+  }
+
   async function drain() {
+    if (!releaseLock) return
     if (disposed || writing || retryTimer !== undefined || failures > RETRY_DELAYS_MS.length) return
     writing = true
     let attemptedRequest = latest
@@ -120,8 +129,9 @@ export function startMeasurementAutosave(
         }, delay)
       }
     } finally {
-      if (disposed || committed?.reason) closeConnection()
       writing = false
+      const finalRetriesExhausted = latest.reason !== null && failures > RETRY_DELAYS_MS.length
+      if (disposed || committed?.reason || finalRetriesExhausted) closeWriter()
     }
   }
 
@@ -129,13 +139,23 @@ export function startMeasurementAutosave(
     latest = { aggregation: takeCheckpoint(), reason: null }
     void drain()
   }, 5_000)
-  void drain()
+  void acquireLock().then((release) => {
+    releaseLock = release
+    if (!release) {
+      clearInterval(interval)
+      publish('unavailable')
+    } else if (disposed) {
+      closeWriter()
+    } else {
+      void drain()
+    }
+  })
 
   function dispose() {
     disposed = true
     clearInterval(interval)
     clearTimeout(retryTimer)
-    if (!writing) closeConnection()
+    if (!writing) closeWriter()
   }
 
   function finish(final: MinuteAggregation, reason: MeasurementEndReason) {

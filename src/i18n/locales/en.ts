@@ -97,6 +97,7 @@ export const en = {
     running: 'Measuring',
     runningLock: 'Camera, counting line, and IN/OUT direction cannot be changed while measuring.',
     save: {
+      unavailable: 'Autosave is unavailable for this measurement. Its result stays in page memory only.',
       saving: 'Saving on this device',
       saved: 'Saved on this device',
       failed: 'Could not save on this device.',

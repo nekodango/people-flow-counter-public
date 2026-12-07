@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, readonly, shallowRef } from 'vue'
 
 import { advanceMinuteAggregation, createMinuteAggregation } from '@/domain/minuteAggregation'
+import { createAutosaveLockOwner } from '@/storage/measurementHistoryLock'
 import { startMeasurementAutosave } from '@/storage/measurementAutosave'
 import type { MinuteAggregation } from '@/types/minuteAggregation'
 import { createMeasurementResultV1 } from '@/domain/measurementResult'
@@ -96,6 +97,7 @@ export function useMeasurementSession({
   const latestResult = shallowRef<Readonly<MeasurementResultV1> | null>(null)
   const minuteAggregation = shallowRef<MinuteAggregation | null>(null)
   type Autosave = ReturnType<typeof startMeasurementAutosave>
+  let acquireLock: ReturnType<typeof createAutosaveLockOwner> | undefined
   const runningSave = shallowRef<Autosave | null>(null)
   const resultSave = shallowRef<Autosave | null>(null)
   onScopeDispose(() => runningSave.value?.dispose(), true)
@@ -129,13 +131,19 @@ export function useMeasurementSession({
       import.meta.env.MODE === 'autosave-test' &&
       import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
     ) {
-      runningSave.value = startMeasurementAutosave(aggregation, session.sourceKind, () => {
-        const checkpoint = advanceMinuteAggregation(minuteAggregation.value!, {
-          checkpointMonotonicMs: monotonicNow(),
-        })
-        minuteAggregation.value = checkpoint
-        return checkpoint
-      })
+      acquireLock ??= createAutosaveLockOwner()
+      runningSave.value = startMeasurementAutosave(
+        aggregation,
+        session.sourceKind,
+        () => {
+          const checkpoint = advanceMinuteAggregation(minuteAggregation.value!, {
+            checkpointMonotonicMs: monotonicNow(),
+          })
+          minuteAggregation.value = checkpoint
+          return checkpoint
+        },
+        acquireLock,
+      )
     }
     state.value = Object.freeze({ status: 'running', session })
     return session
