@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useMeasurementSession } from '@/composables/useMeasurementSession'
 import { usePeopleCounter } from '@/composables/usePeopleCounter'
+import { stubMeasurementLocks } from './testMeasurementLocks'
+import { withMeasurementHistoryLock } from '@/storage/measurementHistoryLock'
 import * as history from '@/storage/measurementHistory'
 import type { StartMeasurementInput } from '@/types/measurement'
 import type { LineCrossingDirection, LineCrossingEvent } from '@/types/lineCrossing'
@@ -17,6 +19,7 @@ const input: StartMeasurementInput = {
   note: 'memory only',
 }
 
+let locks: ReturnType<typeof stubMeasurementLocks>
 let elapsed = 0
 function tick(ms = 5000) {
   elapsed += ms
@@ -93,6 +96,7 @@ async function read(id: string) {
 
 beforeEach(() => {
   elapsed = 0
+  locks = stubMeasurementLocks()
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
   vi.stubEnv('MODE', 'autosave-test')
   vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', 'true')
@@ -113,7 +117,7 @@ describe('opt-in measurement autosave', () => {
     ['production', 'true'],
     ['autosave-test', undefined],
     ['autosave-test', 'false'],
-  ])('does not access IndexedDB with mode %s and flag %s', (mode, flag) => {
+  ])('does not request a lock or access IndexedDB with mode %s and flag %s', (mode, flag) => {
     vi.stubEnv('MODE', mode)
     vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', flag)
     const access = vi.spyOn(globalThis, 'indexedDB', 'get')
@@ -123,9 +127,112 @@ describe('opt-in measurement autosave', () => {
     session.recordCrossingEvents([crossing('A_TO_B')])
     expect(session.finish('user-finish').derivedCounts.in).toBe(1)
     expect(access).not.toHaveBeenCalled()
+    expect(locks.request).not.toHaveBeenCalled()
     expect(session.resultSaveState.value).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('queues checkpoints and finish before acquisition without opening IndexedDB', async () => {
+    let grant!: () => void
+    const request = locks.request.getMockImplementation()!
+    locks.request.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => {
+        grant = resolve
+      })
+      return request(...args)
+    })
+    const open = vi.spyOn(history, 'openMeasurementHistory')
+    const session = measurement()
+    const first = session.start(input)
+    await vi.waitFor(() => expect(locks.request).toHaveBeenCalledOnce(), frozenClock)
+    tick()
+    session.recordCrossingEvents([crossing('A_TO_B')])
+    expect(session.finish('page-hidden').derivedCounts.in).toBe(1)
+    const second = session.start(input)
+    expect(session.resultSaveState.value?.phase).toBe('saving')
+    expect(open).not.toHaveBeenCalled()
+    grant()
+    await vi.waitFor(() => expect(session.resultSaveState.value?.phase).toBe('saved'))
+    await vi.waitFor(() => expect(session.runningSaveState.value?.phase).toBe('saved'))
+    expect(locks.request).toHaveBeenCalledOnce()
+    expect(await read(first.sessionId)).toMatchObject({
+      session: { status: 'interrupted', endReason: 'page-hidden', totalIn: 1 },
+    })
+    expect((await read(second.sessionId))?.session).toMatchObject({ status: 'running', totalIn: 0 })
+    expect(locks.held.size).toBe(1)
+    session.finish('user-finish')
+    await vi.waitFor(() => expect(locks.held.size).toBe(0))
+  })
+
+  it('excludes another tab through the final commit and saves only newly started measurements after release', async () => {
+    const owner = measurement()
+    const other = measurement()
+    const { sessionId } = owner.start(input)
+    await vi.waitFor(() => expect(owner.runningSaveState.value?.phase).toBe('saved'))
+    expect(locks.request).toHaveBeenCalledWith(
+      'people-flow-counter:measurement-history',
+      { mode: 'exclusive', ifAvailable: true },
+      expect.any(Function),
+    )
+
+    let commit!: () => void
+    const update = history.updateSession
+    vi.spyOn(history, 'updateSession').mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => {
+        commit = resolve
+      })
+      return update(...args)
+    })
+    owner.finish('user-finish')
+    expect(owner.resultSaveState.value?.phase).toBe('saving')
+    const open = vi.spyOn(history, 'openMeasurementHistory')
+    const denied = other.start(input)
+    await vi.waitFor(() => expect(other.runningSaveState.value?.phase).toBe('unavailable'))
+    expect(open).not.toHaveBeenCalled()
+    expect(locks.held.size).toBe(1)
+    commit()
+    await vi.waitFor(() => expect(locks.held.size).toBe(0))
+    expect(owner.resultSaveState.value?.phase).toBe('saved')
+    tick(15_000)
+    other.recordCrossingEvents([crossing('B_TO_A')])
+    expect(other.finish('source-ended').derivedCounts.out).toBe(1)
+    expect(other.resultSaveState.value).toMatchObject({ phase: 'unavailable', savedThrough: null })
+    expect(open).not.toHaveBeenCalled()
+    expect(locks.request).toHaveBeenCalledTimes(2)
+    expect(await read(denied.sessionId)).toBeNull()
+    expect((await read(sessionId))?.session.status).toBe('completed')
+
+    const fresh = measurement()
+    const next = fresh.start(input)
+    fresh.finish('user-finish')
+    await vi.waitFor(() => expect(fresh.resultSaveState.value?.phase).toBe('saved'))
+    expect((await read(next.sessionId))?.session.status).toBe('completed')
+  })
+
+  it.each(['unsupported', 'throws', 'rejects'])(
+    'keeps the measurement in memory when lock acquisition %s',
+    async (mode) => {
+      if (mode === 'unsupported') vi.stubGlobal('navigator', {})
+      if (mode === 'throws')
+        locks.request.mockImplementationOnce(() => {
+          throw new Error('denied')
+        })
+      if (mode === 'rejects') locks.request.mockRejectedValueOnce(new Error('denied'))
+      const open = vi.spyOn(history, 'openMeasurementHistory')
+      const session = measurement()
+      session.start(input)
+      await vi.waitFor(() => expect(session.runningSaveState.value?.phase).toBe('unavailable'))
+      tick()
+      session.recordCrossingEvents([crossing('A_TO_B')])
+      expect(session.finish('source-lost').derivedCounts.in).toBe(1)
+      expect(session.resultSaveState.value).toMatchObject({
+        phase: 'unavailable',
+        savedThrough: null,
+      })
+      expect(open).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  )
 
   it('creates an empty session, fills silent minutes and writes only changed rows', async () => {
     const session = measurement()
@@ -284,6 +391,7 @@ describe('opt-in measurement autosave', () => {
       let attempts = 2 // The running write and the immediate final attempt.
       await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(attempts), frozenClock)
       for (const delay of [5000, 15_000, 30_000]) {
+        expect(await withMeasurementHistoryLock(async () => {})).toBe(false)
         tick(delay - 1)
         expect(vi.getTimerCount()).toBe(1)
         expect(write).toHaveBeenCalledTimes(attempts)
@@ -292,6 +400,7 @@ describe('opt-in measurement autosave', () => {
         await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(attempts), frozenClock)
       }
       expect(vi.getTimerCount()).toBe(0)
+      expect(await withMeasurementHistoryLock(async () => {})).toBe(true)
       tick(120_000)
       expect(write).toHaveBeenCalledTimes(5)
       expect(session.resultSaveState.value).toMatchObject({
@@ -389,6 +498,7 @@ describe('opt-in measurement autosave', () => {
     expect(session.resultSaveState.value?.phase).toBe('failed')
     session.finish('user-finish')
     await vi.waitFor(() => expect(session.resultSaveState.value?.phase).toBe('saved'))
+    expect(await withMeasurementHistoryLock(async () => {})).toBe(false)
     for (const [attempt, wait] of [5000, 15_000, 30_000].entries()) {
       tick(wait)
       // Opening a fresh DB connection on retry uses real IndexedDB request callbacks.
@@ -407,12 +517,62 @@ describe('opt-in measurement autosave', () => {
     })
   })
 
+  it('waits for its own release to settle before requesting again in the same tab', async () => {
+    const session = measurement()
+    const request = locks.request.getMockImplementation()!
+    let finishRelease!: () => void
+    locks.request.mockImplementationOnce((name, options, callback) =>
+      request(name, options, async (lock) => {
+        const result = await callback(lock)
+        await new Promise<void>((resolve) => {
+          finishRelease = resolve
+        })
+        return result
+      }),
+    )
+    const first = session.start(input)
+    session.finish('user-finish')
+    await vi.waitFor(() => expect(finishRelease).toBeTypeOf('function'))
+    const second = session.start(input)
+    session.finish('user-finish')
+    await Promise.resolve()
+    expect(locks.request).toHaveBeenCalledOnce()
+    finishRelease()
+    await vi.waitFor(() => expect(session.resultSaveState.value?.phase).toBe('saved'))
+    expect(locks.request).toHaveBeenCalledTimes(2)
+    expect((await read(first.sessionId))?.session.status).toBe('completed')
+    expect((await read(second.sessionId))?.session.status).toBe('completed')
+  })
+
+  it('holds the lock through an in-flight create when the running scope is disposed', async () => {
+    const scope = effectScope()
+    const session = scope.run(measurement)!
+    const create = history.createSession
+    let commit!: () => void
+    vi.spyOn(history, 'createSession').mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => {
+        commit = resolve
+      })
+      return create(...args)
+    })
+    const { sessionId } = session.start(input)
+    await vi.waitFor(() => expect(commit).toBeTypeOf('function'))
+    scope.stop()
+    expect(await withMeasurementHistoryLock(async () => {})).toBe(false)
+    commit()
+    await vi.waitFor(() => expect(locks.held.size).toBe(0))
+    expect((await read(sessionId))?.session).toMatchObject({ revision: 0, status: 'running' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('releases a running measurement on unmount while leaving its committed checkpoint readable', async () => {
     const scope = effectScope()
     const session = scope.run(measurement)!
     const open = vi.spyOn(history, 'openMeasurementHistory')
     const { sessionId } = session.start(input)
-    tick()
+    tick(100)
+    session.recordCrossingEvents([crossing('A_TO_B')])
+    tick(4900)
     await vi.waitFor(() =>
       expect(session.runningSaveState.value?.savedThrough).toBe(startMs + 5000),
     )
@@ -424,10 +584,16 @@ describe('opt-in measurement autosave', () => {
     )
     tick(60_000)
     expect(open).toHaveBeenCalledTimes(1)
-    expect((await read(sessionId))?.session).toMatchObject({
-      status: 'running',
-      checkpointAt: startMs + 5000,
+    const checkpoint = await read(sessionId)
+    expect(checkpoint).toMatchObject({
+      session: { status: 'running', totalIn: 1, checkpointAt: startMs + 5000 },
+      minutes: [{ in: 1, measuredMs: 5000 }],
     })
+    const nextTab = measurement()
+    nextTab.start(input)
+    nextTab.finish('user-finish')
+    await vi.waitFor(() => expect(nextTab.resultSaveState.value?.phase).toBe('saved'))
+    expect(await read(sessionId)).toEqual(checkpoint)
   })
 
   it('bounds retries while unavailable, keeps counting and gives finish a fresh attempt', async () => {
@@ -441,6 +607,7 @@ describe('opt-in measurement autosave', () => {
       await Promise.resolve()
     }
     expect(open).toHaveBeenCalledTimes(4)
+    expect(await withMeasurementHistoryLock(async () => {})).toBe(false)
     expect(session.runningSaveState.value?.savedThrough).toBeNull()
     session.recordCrossingEvents([crossing('A_TO_B')])
     vi.stubGlobal('indexedDB', new IDBFactory())

@@ -32,6 +32,8 @@ Consider who is in view before starting the camera. Aim it only at the area you 
 
 In a designated test build with autosave enabled, the browser writes aggregate results to the test site's IndexedDB. The public Beta has autosave turned off. Test records include a random session ID, start time, start time zone, source type, IN and OUT totals, and the counts, measurement duration and observed duration for each minute. They also include session status, end time and reason when available, the last checkpoint, save time and format and revision numbers. Video, poses, tracking IDs, event logs and free text stay out of these records. Results stay on this device.
 
+Only one tab at a time can save measurements to the same test site in a browser profile. If another tab holds the save lock, or the browser cannot provide it, the app displays a notice and keeps that measurement in page memory until you reload or close the page. A new measurement can try to save again.
+
 Committed checkpoints survive a reload in the same browser profile and site. Closing or hiding the page can interrupt the final save. The test app has no history viewer or individual deletion control. To erase test results, close the test tabs and remove the test site's data in browser settings. This also clears other data for that site.
 
 ## 日本語
@@ -67,5 +69,7 @@ Betaのアプリコードにはアクセス解析・テレメトリーの組み�
 ### 自動保存を有効にしたテスト環境での取り扱い
 
 専用テストビルドで自動保存を有効にすると、ブラウザはテストサイトのIndexedDBに集計結果を書き込みます。公開Betaでは自動保存はOFFです。保存する項目はランダムな計測ID、開始時刻、開始時のタイムゾーン、入力種別、IN・OUTの合計、各分の人数・計測時間・観測時間です。計測状態、確定できた終了時刻と理由、チェックポイント、保存時刻、形式の版とrevisionも記録します。映像・姿勢情報・追跡ID・イベント履歴・自由記述は保存しません。結果は端末内に留まります。
+
+同じブラウザプロファイルの同じテストサイトで、同時に保存できるのは1つのタブです。別タブが保存用ロックを使用中の場合やブラウザがロックを取得できない場合は、その計測が保存できないことを画面に表示します。結果はページのメモリ内にのみ保持され、再読み込みやタブを閉じると失われます。新しい計測では改めて保存を試みます。
 
 保存が完了した分は、同じブラウザプロファイルで同じサイトを再読み込みしても残ります。ページを閉じたり非表示にしたりすると、最後の書込みが完了しない場合があります。テストアプリには履歴の閲覧・個別削除画面はありません。消去するにはテストサイトのタブを閉じ、ブラウザの設定でそのサイトのデータを削除してください。そのサイトの他のデータも消去されます。
