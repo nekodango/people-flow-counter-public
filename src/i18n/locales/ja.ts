@@ -95,6 +95,14 @@ export const ja = {
     finish: '計測を終了',
     running: '計測中',
     runningLock: '計測中はカメラ・判定線・IN/OUT方向を変更できません',
+    save: {
+      saving: '端末に保存中',
+      saved: '端末に保存済み',
+      failed: '端末への保存に失敗しました。',
+      through: '保存できた範囲は {time} までです。',
+      none: 'まだ保存できたデータはありません。',
+      previous: '前回の計測：{status}',
+    },
     autoFinish: {
       pageHidden: '画面が非表示になったため計測を終了しました',
       sourceLost: 'カメラ入力が停止したため計測を終了しました',

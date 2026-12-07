@@ -96,6 +96,14 @@ export const en = {
     finish: 'Finish measurement',
     running: 'Measuring',
     runningLock: 'Camera, counting line, and IN/OUT direction cannot be changed while measuring.',
+    save: {
+      saving: 'Saving on this device',
+      saved: 'Saved on this device',
+      failed: 'Could not save on this device.',
+      through: 'Saved through {time}.',
+      none: 'No checkpoint has been saved.',
+      previous: 'Previous measurement: {status}',
+    },
     autoFinish: {
       pageHidden: 'Measurement ended because the page was hidden',
       sourceLost: 'Measurement ended because camera input stopped',

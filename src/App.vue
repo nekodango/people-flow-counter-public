@@ -121,6 +121,8 @@ const {
   state: measurementSessionState,
   isRunning: isMeasurementRunning,
   latestResult,
+  runningSaveState,
+  resultSaveState,
   start: startMeasurementSession,
   acceptsFrameTimestamp,
   resetObservation,
@@ -718,6 +720,8 @@ onBeforeUnmount(() => {
           :session-start-disabled="!canStartMeasurement"
           :counter-reset-disabled="isMeasurementRunning"
           :latest-result="latestResult"
+          :running-save-state="runningSaveState"
+          :result-save-state="resultSaveState"
           @start-session="startMeasurement"
           @finish-session="finishMeasurement('user-finish')"
           @reset="handleCounterReset"

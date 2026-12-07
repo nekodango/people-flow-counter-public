@@ -1,6 +1,7 @@
-import { computed, readonly, shallowRef } from 'vue'
+import { computed, onScopeDispose, readonly, shallowRef } from 'vue'
 
 import { advanceMinuteAggregation, createMinuteAggregation } from '@/domain/minuteAggregation'
+import { startMeasurementAutosave } from '@/storage/measurementAutosave'
 import type { MinuteAggregation } from '@/types/minuteAggregation'
 import { createMeasurementResultV1 } from '@/domain/measurementResult'
 import {
@@ -94,6 +95,10 @@ export function useMeasurementSession({
   const state = shallowRef<MeasurementSessionState>(IDLE_STATE)
   const latestResult = shallowRef<Readonly<MeasurementResultV1> | null>(null)
   const minuteAggregation = shallowRef<MinuteAggregation | null>(null)
+  type Autosave = ReturnType<typeof startMeasurementAutosave>
+  const runningSave = shallowRef<Autosave | null>(null)
+  const resultSave = shallowRef<Autosave | null>(null)
+  onScopeDispose(() => runningSave.value?.dispose(), true)
   let frameCutoff = -Infinity
   const isRunning = computed(() => state.value.status === 'running')
 
@@ -120,6 +125,18 @@ export function useMeasurementSession({
     resetLineCrossing()
     frameCutoff = startMonotonicMs
     minuteAggregation.value = aggregation
+    if (
+      import.meta.env.MODE === 'autosave-test' &&
+      import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
+    ) {
+      runningSave.value = startMeasurementAutosave(aggregation, session.sourceKind, () => {
+        const checkpoint = advanceMinuteAggregation(minuteAggregation.value!, {
+          checkpointMonotonicMs: monotonicNow(),
+        })
+        minuteAggregation.value = checkpoint
+        return checkpoint
+      })
+    }
     state.value = Object.freeze({ status: 'running', session })
     return session
   }
@@ -186,6 +203,11 @@ export function useMeasurementSession({
     })
 
     minuteAggregation.value = finalAggregation
+    if (runningSave.value) {
+      runningSave.value.finish(finalAggregation, reason)
+      resultSave.value = runningSave.value
+      runningSave.value = null
+    }
     frameCutoff = finishedAt
     state.value = IDLE_STATE
     resetLineCrossing()
@@ -196,6 +218,8 @@ export function useMeasurementSession({
   return {
     state: readonly(state),
     isRunning,
+    runningSaveState: computed(() => runningSave.value?.state.value ?? null),
+    resultSaveState: computed(() => resultSave.value?.state.value ?? null),
     latestResult: readonly(latestResult),
     minuteAggregation: readonly(minuteAggregation),
     acceptsFrameTimestamp,
