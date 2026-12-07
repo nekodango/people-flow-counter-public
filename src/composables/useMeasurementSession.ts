@@ -99,14 +99,15 @@ export function useMeasurementSession({
   const minuteAggregation = shallowRef<MinuteAggregation | null>(null)
   type Autosave = ReturnType<typeof startMeasurementAutosave>
   // Start recovery once at page setup. Only the writer waits for our own lock to be released.
-  const acquireLock =
+  const historyEnabled =
     import.meta.env.MODE === 'autosave-test' && import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
-      ? createAutosaveLockOwner(
-          recoverInterruptedSessions().catch((error: unknown) => {
-            console.error('Could not check for interrupted measurement history', error)
-          }),
-        )
-      : null
+  const acquireLock = historyEnabled
+    ? createAutosaveLockOwner(
+        recoverInterruptedSessions().catch((error: unknown) => {
+          console.error('Could not check for interrupted measurement history', error)
+        }),
+      )
+    : null
   const runningSave = shallowRef<Autosave | null>(null)
   const resultSave = shallowRef<Autosave | null>(null)
   onScopeDispose(() => runningSave.value?.dispose(), true)
@@ -229,6 +230,7 @@ export function useMeasurementSession({
   }
 
   return {
+    historyEnabled,
     state: readonly(state),
     isRunning,
     runningSaveState: computed(() => runningSave.value?.state.value ?? null),

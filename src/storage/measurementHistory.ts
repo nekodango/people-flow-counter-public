@@ -10,11 +10,14 @@ import type { MinuteRow } from '@/types/minuteAggregation'
 const MINUTE_MS = 60_000
 const BOTH_STORES = ['sessions', 'minutes']
 
-export function openMeasurementHistory(): Promise<IDBDatabase> {
+export function openMeasurementHistory(): Promise<IDBDatabase>
+export function openMeasurementHistory(mode: 'existing'): Promise<IDBDatabase | null>
+export function openMeasurementHistory(mode?: 'existing'): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     if (!globalThis.indexedDB)
       throw new DOMException('IndexedDB is unavailable', 'NotSupportedError')
     const request = globalThis.indexedDB.open('people-flow-counter', 1)
+    let missing = false
     let blocked = false
     request.onblocked = () => {
       blocked = true
@@ -25,8 +28,11 @@ export function openMeasurementHistory(): Promise<IDBDatabase> {
         ),
       )
     }
-    request.onupgradeneeded = () => {
-      if (blocked) {
+    request.onupgradeneeded = (event) => {
+      // A viewer may be the first client when startup recovery could not take the lock.
+      // Abort first-time creation so browsing an empty site leaves no database behind.
+      missing = mode === 'existing' && event.oldVersion === 0
+      if (blocked || missing) {
         request.transaction!.abort()
         return
       }
@@ -34,7 +40,10 @@ export function openMeasurementHistory(): Promise<IDBDatabase> {
       sessions.createIndex('startedAt', 'startedAt')
       request.result.createObjectStore('minutes', { keyPath: ['sessionId', 'minuteStart'] })
     }
-    request.onerror = () => reject(request.error)
+    request.onerror = () => {
+      if (missing && request.error?.name === 'AbortError') resolve(null)
+      else reject(request.error)
+    }
     request.onsuccess = () => {
       const db = request.result
       db.onversionchange = () => db.close()
@@ -104,6 +113,7 @@ function validateSession(s: HistorySessionV1) {
     natural(s.startedAt) && natural(s.checkpointAt) && s.startedAt <= s.checkpointAt,
     'checkpoint interval',
   )
+  valid(Number.isFinite(new Date(s.checkpointAt).getTime()), 'unrepresentable date')
   valid(
     natural(s.totalIn) && natural(s.totalOut) && natural(s.revision),
     'session counts or revision',

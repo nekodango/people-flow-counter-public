@@ -8,6 +8,7 @@ import CameraView from '@/components/CameraView.vue'
 import CounterPanel from '@/components/CounterPanel.vue'
 import CountingLineControls from '@/components/CountingLineControls.vue'
 import CountingLineOverlay from '@/components/CountingLineOverlay.vue'
+import MeasurementHistory from '@/components/MeasurementHistory.vue'
 import PoseOverlay from '@/components/PoseOverlay.vue'
 import { useCamera } from '@/composables/useCamera'
 import { useCountingLine, type CountingLineMessageCode } from '@/composables/useCountingLine'
@@ -118,6 +119,7 @@ const {
 } = usePeopleCounter()
 
 const {
+  historyEnabled,
   state: measurementSessionState,
   isRunning: isMeasurementRunning,
   latestResult,
@@ -894,6 +896,8 @@ onBeforeUnmount(() => {
         </section>
       </details>
     </section>
+
+    <MeasurementHistory v-if="historyEnabled" />
   </main>
 </template>
 

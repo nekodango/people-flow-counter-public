@@ -36,7 +36,9 @@ Only one tab at a time can save measurements to the same test site in a browser 
 
 Committed checkpoints survive a reload in the same browser profile and site. Closing or hiding the page can interrupt the final save. When the test page opens and can acquire the save lock, it checks unfinished records and marks valid ones as interrupted at their last saved checkpoint. The end time stays unknown, including when the final save failed.
 
-The test app has no history viewer or individual deletion control. To erase test results, close the test tabs and remove the test site's data in browser settings. This also clears other data for that site.
+In the test build, open **Measurement history** to view saved sessions and their per-minute counts and durations. Refresh to read the latest saved checkpoint, including for a measurement that may still be running in another tab. Viewing history does not change the records or send them off this device. The public Beta has no history viewer.
+
+Individual deletion is not available yet. To erase test results, close all tabs for the test site, then remove that site's data in your browser settings. In Chrome, use the site data settings. On iPhone, use Safari’s **Advanced → Website Data** settings. Removing site data also clears other data for that site.
 
 ## 日本語
 
@@ -76,4 +78,6 @@ Betaのアプリコードにはアクセス解析・テレメトリーの組み�
 
 保存が完了した分は、同じブラウザプロファイルで同じサイトを再読み込みしても残ります。ページを閉じたり非表示にしたりすると、最後の書込みが完了しない場合があります。テストページを開いた際に保存用ロックを取得できた場合は、未完了の履歴を確認し、整合性の取れた計測結果を最後の保存済みチェックポイントまでの中断記録として確定します。最終保存が失敗した場合も含め、終了時刻は不明のままです。
 
-テストアプリには履歴の閲覧・個別削除画面はありません。消去するにはテストサイトのタブを閉じ、ブラウザの設定でそのサイトのデータを削除してください。そのサイトの他のデータも消去されます。
+テストビルドの「計測履歴」では、保存済みの計測と、1分ごとの人数・計測時間・観測時間を確認できます。「更新」を押すと、別のタブで計測が続いている可能性のある履歴も、最後に保存できた範囲まで読み直せます。閲覧による記録の変更や端末外への送信はありません。公開Betaには履歴画面はありません。
+
+個別削除は未実装です。消去するにはテストサイトのタブをすべて閉じ、ブラウザの設定で対象サイトのデータを削除してください。Chromeではサイトデータの設定、iPhoneではSafariの「詳細 → Webサイトデータ」から操作できます。そのサイトの他のデータも消去されます。

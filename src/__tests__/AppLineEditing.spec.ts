@@ -1530,6 +1530,33 @@ describe('App Line editing integration', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['production', 'true'],
+    ['autosave-test', 'false'],
+  ])('keeps history off throughout a measurement with mode %s and flag %s', async (mode, flag) => {
+    vi.stubEnv('MODE', mode)
+    vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', flag)
+    const locks = stubMeasurementLocks()
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    const open = vi.spyOn(indexedDB, 'open')
+    const wrapper = mountApp()
+    try {
+      expect(wrapper.find('.measurement-history').exists()).toBe(false)
+      await startMeasurementSession(wrapper)
+      await publishAToBCrossing()
+      await measurementSessionButton(wrapper).trigger('click')
+      await wrapper.get('.locale-selector select').setValue('en')
+      expect(wrapper.get('.measurement-result-counts').text()).toContain('IN 1')
+      expect(wrapper.find('.measurement-history, .measurement-save-status').exists()).toBe(false)
+      expect(open).not.toHaveBeenCalled()
+      expect(locks.request).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('shows memory-only status in both languages during measurement and on its result', async () => {
     vi.stubEnv('MODE', 'autosave-test')
     vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', 'true')
@@ -1538,6 +1565,7 @@ describe('App Line editing integration', () => {
     const wrapper = mountApp()
     try {
       await startMeasurementSession(wrapper)
+      expect(wrapper.get('.measurement-history h2 button').attributes('aria-expanded')).toBe('false')
       const status = () => wrapper.get('.measurement-save-status [role="alert"]').text()
       await vi.waitFor(() => expect(status()).toContain('この計測は端末に保存できません'))
       await publishAToBCrossing()
