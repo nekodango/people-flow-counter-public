@@ -386,16 +386,42 @@ export async function recoverInterruptedSessions(): Promise<void> {
   })
 }
 
-export function deleteSession(db: IDBDatabase, sessionId: string): Promise<void> {
-  return transact(db, BOTH_STORES, 'readwrite', (tx, receive) => {
-    const sessions = tx.objectStore('sessions')
-    receive(sessions.get(sessionId), (session: StoredSessionV1 | undefined) => {
-      if (!session) throw new DOMException('Session does not exist', 'NotFoundError')
-      validateStored(session)
-      if (session.status === 'running')
-        throw new DOMException('Cannot delete a running session', 'InvalidStateError')
-      sessions.delete(sessionId)
-      tx.objectStore('minutes').delete(minuteRange(sessionId))
-    })
+export class HistoryDeletionError extends Error {
+  constructor(readonly reason: 'busy' | 'unsupported' | 'changed' | 'missing' | 'running') {
+    super(reason)
+  }
+}
+
+/** Compare the displayed snapshot and erase both stores before releasing the writer lock. */
+export async function deleteSession({
+  sessionId,
+  revision,
+  status,
+}: Pick<StoredSessionV1, 'sessionId' | 'revision' | 'status'>): Promise<void> {
+  if (!globalThis.navigator?.locks) throw new HistoryDeletionError('unsupported')
+  const acquired = await withMeasurementHistoryLock(async () => {
+    const db = await openMeasurementHistory('existing')
+    if (!db) throw new HistoryDeletionError('missing')
+    try {
+      await transact(db, BOTH_STORES, 'readwrite', (tx, receive) => {
+        const sessions = tx.objectStore('sessions')
+        receive(sessions.get(sessionId), (session: StoredSessionV1 | undefined) => {
+          if (!session) throw new HistoryDeletionError('missing')
+          validateStored(session)
+          if (session.status === 'running') throw new HistoryDeletionError('running')
+          if (
+            session.sessionId !== sessionId ||
+            session.revision !== revision ||
+            session.status !== status
+          )
+            throw new HistoryDeletionError('changed')
+          sessions.delete(sessionId)
+          tx.objectStore('minutes').delete(minuteRange(sessionId))
+        })
+      })
+    } finally {
+      db.close()
+    }
   })
+  if (!acquired) throw new HistoryDeletionError('busy')
 }

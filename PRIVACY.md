@@ -38,7 +38,9 @@ Committed checkpoints survive a reload in the same browser profile and site. Clo
 
 In the test build, open **Measurement history** to view saved sessions and their per-minute counts and durations. Refresh to read the latest saved checkpoint, including for a measurement that may still be running in another tab. Viewing history does not change the records or send them off this device. The public Beta has no history viewer.
 
-Individual deletion is not available yet. To erase test results, close all tabs for the test site, then remove that site's data in your browser settings. In Chrome, use the site data settings. On iPhone, use Safari’s **Advanced → Website Data** settings. Removing site data also clears other data for that site.
+From a measurement’s details, you can permanently delete a completed or interrupted session and all its per-minute data. Confirm the start time and IN/OUT counts before deleting. This affects only that session on this device, in this browser profile and test-site origin. No deletion request is sent to a server. An unconfirmed session must first be finalized by saving or by startup recovery. Deletion requires Web Locks. While a tab is saving or waiting to retry, the save lock prevents deletion. If the record changes, refresh and review it again.
+
+To erase all test results, close all tabs for the test site, then remove that site's data in your browser settings. In Chrome, use the site data settings. On iPhone, use Safari’s **Advanced → Website Data** settings. Removing site data also clears other data for that site.
 
 ## 日本語
 
@@ -80,4 +82,6 @@ Betaのアプリコードにはアクセス解析・テレメトリーの組み�
 
 テストビルドの「計測履歴」では、保存済みの計測と、1分ごとの人数・計測時間・観測時間を確認できます。「更新」を押すと、別のタブで計測が続いている可能性のある履歴も、最後に保存できた範囲まで読み直せます。閲覧による記録の変更や端末外への送信はありません。公開Betaには履歴画面はありません。
 
-個別削除は未実装です。消去するにはテストサイトのタブをすべて閉じ、ブラウザの設定で対象サイトのデータを削除してください。Chromeではサイトデータの設定、iPhoneではSafariの「詳細 → Webサイトデータ」から操作できます。そのサイトの他のデータも消去されます。
+履歴詳細で開始日時とIN・OUT人数を確認し、完了または中断が確定した履歴1件と、その1分ごとの集計データを削除できます。削除後は元に戻せません。対象は、この端末・ブラウザプロファイル・テストサイトのオリジン内の選択した履歴だけです。削除操作をサーバーに送信することはありません。終了未確定の履歴は最終保存または起動時の復元で確定してから削除できます。Web Locks非対応の場合や、保存・再試行待ちなどでロックを取得できない間は削除できません。表示後に内容が変わった場合は、更新して再確認してください。
+
+テスト結果をすべて消去するにはテストサイトのタブをすべて閉じ、ブラウザの設定で対象サイトのデータを削除してください。Chromeではサイトデータの設定、iPhoneではSafariの「詳細 → Webサイトデータ」から操作できます。そのサイトの他のデータも消去されます。

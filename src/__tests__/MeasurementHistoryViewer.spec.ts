@@ -202,6 +202,8 @@ describe('measurement history viewer', () => {
     const { wrapper } = viewer()
     await openList(wrapper)
     await openDetail(wrapper)
+    expect(wrapper.find('.delete-button').exists()).toBe(false)
+    expect(wrapper.text()).toContain('reload the test page')
     expect(fields(wrapper)).toMatchObject({
       Status: 'Measuring or end unconfirmed',
       Ended: 'Unknown',
@@ -246,7 +248,8 @@ describe('measurement history viewer', () => {
     await history.createSession(db, completed, rows)
     const { wrapper } = viewer()
     await openList(wrapper)
-    await history.deleteSession(db, id)
+    stubMeasurementLocks()
+    await history.deleteSession(completed)
     await wrapper.get('.history-list button').trigger('click')
     await vi.waitFor(() =>
       expect(wrapper.text()).toContain('The selected measurement could not be found.'),
@@ -396,5 +399,139 @@ describe('measurement history viewer', () => {
     await openList(wrapper)
     await openDetail(wrapper)
     expect(tableRows(wrapper)[0]![0]).toContain(time)
+  })
+})
+
+describe('deleting a displayed measurement', () => {
+  beforeEach(() => {
+    // jsdom has the dialog element but does not implement the native modal API.
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true
+      },
+    })
+  })
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  })
+
+  async function detail() {
+    const locks = stubMeasurementLocks()
+    await history.createSession(db, completed, rows)
+    const result = viewer()
+    await openList(result.wrapper)
+    expect(result.wrapper.find('.delete-button').exists()).toBe(false)
+    await openDetail(result.wrapper)
+    return { ...result, locks }
+  }
+
+  it('identifies the target in either language, focuses Cancel and cancels without storage access', async () => {
+    const { wrapper, locale, locks } = await detail()
+    const open = vi.spyOn(indexedDB, 'open')
+    await wrapper.get('.delete-button').trigger('click')
+    const dialog = wrapper.get('dialog[open]')
+    expect(dialog.text()).toContain('Jun 1, 2026, 11:59:35 PM GMT+09:00')
+    expect(dialog.text()).toContain('IN 3 / OUT 2')
+    expect(dialog.text()).toContain('This cannot be undone')
+    expect(document.activeElement).toBe(dialog.get('button').element)
+    locale.value = 'ja'
+    await nextTick()
+    expect(dialog.text()).toContain('削除後は元に戻せません')
+    await dialog.get('button').trigger('click')
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('.delete-button').element)
+    expect(open).not.toHaveBeenCalled()
+    expect(locks.request).not.toHaveBeenCalled()
+    expect(await history.getSession(db, id)).toMatchObject({ session: completed, minutes: rows })
+  })
+
+  it('commits once, reloads the list and focuses Refresh', async () => {
+    const { wrapper, locks } = await detail()
+    await history.createSession(
+      db,
+      { ...completed, sessionId: 'another' },
+      rows.map((row) => ({ ...row, sessionId: 'another' })),
+    )
+    const read = vi.spyOn(history, 'listSessions')
+    await wrapper.get('.delete-button').trigger('click')
+    const confirm = wrapper.get('.confirm-delete')
+    await Promise.all([confirm.trigger('click'), confirm.trigger('click')])
+    await vi.waitFor(() => expect(wrapper.find('.history-list').exists()).toBe(true))
+    expect(
+      wrapper.findAll('.history-list button').map((button) => button.attributes('data-session')),
+    ).toEqual(['another'])
+    expect(wrapper.text()).toContain('Measurement and minute-by-minute data deleted.')
+    expect(document.activeElement?.textContent).toBe('Refresh')
+    expect(locks.request).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['changed', 'Refresh and review'],
+    ['missing', 'no longer exists'],
+    ['busy', 'try again after saving'],
+    ['error', 'Could not delete'],
+  ])('keeps details and explains %s on confirmation', async (fault, message) => {
+    const { wrapper, locks } = await detail()
+    await wrapper.get('.delete-button').trigger('click')
+    if (fault === 'missing') await history.deleteSession(completed)
+    if (fault === 'changed') {
+      const tx = db.transaction('sessions', 'readwrite')
+      tx.objectStore('sessions').put({
+        ...completed,
+        revision: completed.revision + 1,
+        lastSavedAt: minute,
+      })
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error)
+      })
+    }
+    if (fault === 'busy') locks.held.add('people-flow-counter:measurement-history')
+    if (fault === 'error')
+      vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+        throw new Error('unavailable')
+      })
+    await wrapper.get('.confirm-delete').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('[role=alert]').text()).toContain(message))
+    expect(wrapper.find('#history-minutes').exists()).toBe(true)
+    expect(document.activeElement?.textContent).toBe('Refresh')
+    expect((await history.getSession(db, id))?.minutes).toEqual(
+      fault === 'missing' ? undefined : rows,
+    )
+  })
+
+  it('ignores an old list response even after the confirmed deletion has committed', async () => {
+    const { wrapper } = await detail()
+    const stale = await history.listSessions(db)
+    let finishRead!: (sessions: typeof stale) => void
+    const list = vi.spyOn(history, 'listSessions').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = resolve
+        }),
+    )
+    await wrapper.get('.history-actions button').trigger('click')
+    await vi.waitFor(() => expect(list).toHaveBeenCalledOnce())
+    await wrapper.get('.history-actions button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.history-list').exists()).toBe(true))
+    await openDetail(wrapper)
+    await wrapper.get('.delete-button').trigger('click')
+    await wrapper.get('.confirm-delete').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('No measurements have been saved.'))
+    finishRead(stale)
+    await nextTick()
+    await nextTick()
+    expect(wrapper.find('.history-list').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Measurement and minute-by-minute data deleted.')
+  })
+
+  it('blocks deletion while the local measurement or final save is active', async () => {
+    const { wrapper, locks } = await detail()
+    await wrapper.setProps({ deletionBlocked: true })
+    expect(wrapper.get('.delete-button').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('try again after saving')
+    expect(locks.request).not.toHaveBeenCalled()
   })
 })

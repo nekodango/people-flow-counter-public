@@ -195,8 +195,9 @@ describe('measurement history', () => {
     await createSession(db, later, [laterMinute])
     await createSession(db, completed, rows)
     expect((await listSessions(db)).map((s) => s.sessionId)).toEqual([later.sessionId, id])
-    await expect(deleteSession(db, later.sessionId)).rejects.toThrow(/running/)
-    await deleteSession(db, id)
+    stubMeasurementLocks()
+    await expect(deleteSession(later)).rejects.toThrow(/running/)
+    await deleteSession(completed)
     expect(await getSession(db, id)).toBeNull() // Also rejects any orphan minute.
     await expect(updateSession(db, 2, { ...session, revision: 3 }, [])).rejects.toMatchObject({
       name: 'NotFoundError',
@@ -251,18 +252,61 @@ describe('measurement history', () => {
     expect(await getSession(db, id)).toBeNull()
   })
 
+  it.each([completed, interrupted])('holds the lock through commit for $status', async (record) => {
+    await createSession(db, record, rows)
+    const locks = stubMeasurementLocks()
+    let lockedAtCommit = false
+    const remove = IDBObjectStore.prototype.delete
+    vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (
+      this: IDBObjectStore,
+      key,
+    ) {
+      this.transaction.addEventListener('complete', () => {
+        lockedAtCommit = locks.held.has('people-flow-counter:measurement-history')
+      })
+      return remove.call(this, key)
+    })
+    await deleteSession(record)
+    expect(locks.request).toHaveBeenCalledWith(
+      'people-flow-counter:measurement-history',
+      { mode: 'exclusive', ifAvailable: true },
+      expect.any(Function),
+    )
+    expect(lockedAtCommit).toBe(true)
+    expect(locks.held.size).toBe(0)
+    expect(await getSession(db, id)).toBeNull()
+  })
+
+  it.each(['busy', 'unsupported'] as const)('does not even open the DB when %s', async (reason) => {
+    const locks = stubMeasurementLocks()
+    if (reason === 'busy') locks.held.add('people-flow-counter:measurement-history')
+    else vi.stubGlobal('navigator', {})
+    const open = vi.spyOn(indexedDB, 'open')
+    await expect(deleteSession(completed)).rejects.toMatchObject({ reason })
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('rejects an explicit abort even after both delete requests succeed', async () => {
     await createSession(db, completed, rows)
+    const locks = stubMeasurementLocks()
+    let lockedAtAbort = false
     const remove = IDBObjectStore.prototype.delete
     vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (
       this: IDBObjectStore,
       key,
     ) {
       const request = remove.call(this, key)
-      if (this.name === 'minutes') request.onsuccess = () => this.transaction.abort()
+      if (this.name === 'minutes') {
+        this.transaction.addEventListener('abort', () => {
+          lockedAtAbort = locks.held.size === 1
+        })
+        request.onsuccess = () => this.transaction.abort()
+      }
       return request
     })
-    await expect(deleteSession(db, id)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(deleteSession(completed)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(lockedAtAbort).toBe(true)
+    expect(locks.held.size).toBe(0)
     expect(await getSession(db, id)).toMatchObject({ session: completed, minutes: rows })
   })
 
@@ -374,7 +418,8 @@ describe('measurement history', () => {
     await expect(updateSession(db, 2, { ...completed, revision: 3 }, [])).rejects.toThrow(
       /unsupported session schema/,
     )
-    await expect(deleteSession(db, id)).rejects.toThrow(/unsupported session schema/)
+    stubMeasurementLocks()
+    await expect(deleteSession(completed)).rejects.toThrow(/unsupported session schema/)
   })
 
   it('surfaces an unindexed session in the overview', async () => {

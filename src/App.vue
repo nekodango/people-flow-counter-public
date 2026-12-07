@@ -120,6 +120,7 @@ const {
 
 const {
   historyEnabled,
+  historyDeletionBlocked,
   state: measurementSessionState,
   isRunning: isMeasurementRunning,
   latestResult,
@@ -143,6 +144,7 @@ const showSkeleton = ref(false)
 const showDetectionOverlay = ref(true)
 const debugEnabled = ref(false)
 const cameraSettingsOpen = ref(true)
+const deletingHistory = ref(false)
 const resetDialogOpen = ref(false)
 const cameraVideoWidth = ref(0)
 const cameraVideoHeight = ref(0)
@@ -285,6 +287,7 @@ const hasValidConfirmedLine = computed(() => {
 })
 const canStartMeasurement = computed(
   () =>
+    !deletingHistory.value &&
     measurementSessionState.value.status === 'idle' &&
     isActive.value &&
     !isBusy.value &&
@@ -897,7 +900,11 @@ onBeforeUnmount(() => {
       </details>
     </section>
 
-    <MeasurementHistory v-if="historyEnabled" />
+    <MeasurementHistory
+      v-if="historyEnabled"
+      :deletion-blocked="historyDeletionBlocked"
+      @deleting="deletingHistory = $event"
+    />
   </main>
 </template>
 

@@ -131,6 +131,21 @@ export const en = {
     },
   },
   history: {
+    deletion: {
+      action: 'Delete this measurement',
+      title: 'Delete this measurement?',
+      warning:
+        'This will permanently delete this measurement and all its minute-by-minute data. This cannot be undone.',
+      confirm: 'Delete',
+      running:
+        'This measurement cannot be deleted until its end is confirmed. Finish any active measurements, then reload the test page to check for interrupted sessions.',
+      busy: 'Measurement history is in use. Finish any active measurement and try again after saving finishes.',
+      unsupported: 'Safe deletion requires a browser with Web Locks support.',
+      changed: 'The saved measurement has changed. Refresh and review its details before deleting.',
+      missing: 'This measurement no longer exists. Refresh the history.',
+      failed: 'Could not delete this measurement. Refresh the history and try again.',
+      deleted: 'Measurement and minute-by-minute data deleted.',
+    },
     heading: 'Measurement history',
     details: 'Measurement details',
     detailFor: 'Measurement details for the session started {start}',
