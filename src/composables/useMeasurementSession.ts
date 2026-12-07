@@ -101,7 +101,7 @@ export function useMeasurementSession({
   // Start recovery once at page setup. Only the writer waits for our own lock to be released.
   const historyEnabled =
     import.meta.env.MODE === 'autosave-test' && import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
-  const acquireLock = historyEnabled
+  const lockOwner = historyEnabled
     ? createAutosaveLockOwner(
         recoverInterruptedSessions().catch((error: unknown) => {
           console.error('Could not check for interrupted measurement history', error)
@@ -137,7 +137,7 @@ export function useMeasurementSession({
     resetLineCrossing()
     frameCutoff = startMonotonicMs
     minuteAggregation.value = aggregation
-    if (acquireLock) {
+    if (lockOwner) {
       runningSave.value = startMeasurementAutosave(
         aggregation,
         session.sourceKind,
@@ -148,7 +148,7 @@ export function useMeasurementSession({
           minuteAggregation.value = checkpoint
           return checkpoint
         },
-        acquireLock,
+        lockOwner.acquire,
       )
     }
     state.value = Object.freeze({ status: 'running', session })
@@ -231,6 +231,7 @@ export function useMeasurementSession({
 
   return {
     historyEnabled,
+    historyDeletionBlocked: computed(() => isRunning.value || !!lockOwner?.busy.value),
     state: readonly(state),
     isRunning,
     runningSaveState: computed(() => runningSave.value?.state.value ?? null),

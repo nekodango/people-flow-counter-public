@@ -2,7 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MeasurementHistorySummary from '@/components/MeasurementHistorySummary.vue'
-import { getSession, listSessions, openMeasurementHistory } from '@/storage/measurementHistory'
+import {
+  deleteSession,
+  HistoryDeletionError,
+  getSession,
+  listSessions,
+  openMeasurementHistory,
+} from '@/storage/measurementHistory'
 import type { MeasurementHistoryDetail, StoredSessionV1 } from '@/types/measurementHistory'
 
 type View =
@@ -10,6 +16,15 @@ type View =
   | { kind: 'list'; sessions: StoredSessionV1[] }
   | { kind: 'detail'; detail: MeasurementHistoryDetail }
 
+const props = defineProps<{ deletionBlocked?: boolean }>()
+const emit = defineEmits<{ deleting: [busy: boolean] }>()
+const target = shallowRef<StoredSessionV1 | null>(null)
+const deleting = ref(false)
+const notice = ref<HistoryDeletionError['reason'] | 'failed' | 'deleted' | null>(null)
+const dialog = useTemplateRef('dialog')
+const cancel = useTemplateRef('cancel')
+const deleteButton = useTemplateRef('deleteButton')
+const refresh = useTemplateRef('refresh')
 const { t, d, locale } = useI18n({ useScope: 'global' })
 const view = shallowRef<View>({ kind: 'closed' })
 const selectedId = ref<string | null>(null)
@@ -36,6 +51,8 @@ const seconds = computed(
 )
 
 async function load(id: string | null) {
+  if (target.value || deleting.value) return
+  notice.value = null
   const current = ++request
   selectedId.value = id
   view.value = { kind: 'loading' }
@@ -60,6 +77,7 @@ async function load(id: string | null) {
 }
 
 function toggleHistory() {
+  if (target.value || deleting.value) return
   if (view.value.kind === 'closed') {
     void load(null)
   } else {
@@ -82,6 +100,58 @@ async function showList() {
   if (document.activeElement === toggle.value) {
     listButtons.value?.find((button) => button.dataset.session === previous)?.focus()
   }
+}
+
+async function askDelete(session: StoredSessionV1) {
+  if (target.value || deleting.value || props.deletionBlocked || session.status === 'running')
+    return
+  notice.value = null
+  target.value = session
+  await nextTick()
+  try {
+    dialog.value?.showModal()
+    cancel.value?.focus()
+  } catch {
+    target.value = null
+    notice.value = 'failed'
+  }
+}
+
+async function cancelDelete() {
+  if (deleting.value) return
+  target.value = null
+  await nextTick()
+  deleteButton.value?.focus()
+}
+
+async function confirmDelete() {
+  const session = target.value
+  if (!session || deleting.value) return
+  const current = ++request
+  deleting.value = true
+  emit('deleting', true)
+  try {
+    if (props.deletionBlocked) throw new HistoryDeletionError('busy')
+    await deleteSession(session)
+  } catch (error) {
+    if (current === request)
+      notice.value = error instanceof HistoryDeletionError ? error.reason : 'failed'
+  } finally {
+    deleting.value = false
+    emit('deleting', false)
+    target.value = null
+  }
+  if (current !== request) return
+  if (notice.value) {
+    await nextTick()
+    refresh.value?.focus()
+    return
+  }
+  const loading = load(null)
+  notice.value = 'deleted'
+  await nextTick()
+  refresh.value?.focus()
+  await loading
 }
 
 onBeforeUnmount(() => {
@@ -108,8 +178,13 @@ onBeforeUnmount(() => {
         <button v-if="selectedId !== null" ref="back" type="button" @click="showList">
           {{ t('history.back') }}
         </button>
-        <button type="button" @click="load(selectedId)">{{ t('history.refresh') }}</button>
+        <button ref="refresh" type="button" @click="load(selectedId)">
+          {{ t('history.refresh') }}
+        </button>
       </div>
+      <p v-if="notice" :role="notice === 'deleted' ? 'status' : 'alert'">
+        {{ t(`history.deletion.${notice}`) }}
+      </p>
       <p v-if="view.kind === 'loading'" role="status">{{ t('history.loading') }}</p>
       <p v-else-if="view.kind === 'error'" role="alert">
         {{ selectedId === null ? t('history.listError') : t('history.detailError') }}
@@ -144,6 +219,19 @@ onBeforeUnmount(() => {
       <template v-else-if="view.kind === 'detail'">
         <h3>{{ t('history.details') }}</h3>
         <MeasurementHistorySummary :session="view.detail.session" detailed />
+        <p v-if="view.detail.session.status === 'running'">{{ t('history.deletion.running') }}</p>
+        <template v-else>
+          <button
+            ref="deleteButton"
+            type="button"
+            class="delete-button"
+            :disabled="deletionBlocked || deleting"
+            @click="askDelete(view.detail.session)"
+          >
+            {{ t('history.deletion.action') }}
+          </button>
+          <p v-if="deletionBlocked">{{ t('history.deletion.busy') }}</p>
+        </template>
         <h3 id="history-minutes">{{ t('history.minutes') }}</h3>
         <div v-if="minutes.length > pageSize" class="history-actions minute-pages">
           <button type="button" :disabled="page === 0" @click="page--">
@@ -193,6 +281,39 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </div>
+    <dialog
+      v-if="target"
+      ref="dialog"
+      aria-labelledby="delete-title"
+      aria-describedby="delete-description"
+      @cancel.prevent="cancelDelete"
+      @keydown.esc.stop.prevent="cancelDelete"
+    >
+      <h3 id="delete-title">{{ t('history.deletion.title') }}</h3>
+      <p>
+        {{ t('measurement.result.startedAt') }} ·
+        {{
+          d(target.startedAt, {
+            key: 'measurement',
+            timeZone: target.timeZone,
+            timeZoneName: 'longOffset',
+            second: '2-digit',
+          })
+        }}
+      </p>
+      <p>
+        {{ t('counter.in') }} {{ target.totalIn }} / {{ t('counter.out') }} {{ target.totalOut }}
+      </p>
+      <p id="delete-description">{{ t('history.deletion.warning') }}</p>
+      <div class="history-actions">
+        <button ref="cancel" type="button" :disabled="deleting" @click="cancelDelete">
+          {{ t('common.cancel') }}
+        </button>
+        <button type="button" class="confirm-delete" :disabled="deleting" @click="confirmDelete">
+          {{ t('history.deletion.confirm') }}
+        </button>
+      </div>
+    </dialog>
   </section>
 </template>
 
@@ -260,5 +381,34 @@ th:first-child {
 }
 tbody th {
   font-weight: normal;
+}
+dialog {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid #94a3b8;
+  border-radius: 0.875rem;
+}
+dialog::backdrop {
+  background: rgb(15 23 42 / 55%);
+}
+dialog h3 {
+  margin-top: 0;
+}
+dialog .history-actions {
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
+dialog button,
+.delete-button {
+  min-height: 44px;
+}
+.delete-button {
+  margin-top: 1rem;
+  color: #991b1b;
+}
+.confirm-delete {
+  color: white;
+  background: #991b1b;
 }
 </style>

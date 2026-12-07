@@ -461,6 +461,34 @@ describe('opt-in measurement autosave', () => {
     })
   })
 
+  it('excludes deletion during a final retry and cannot revive the session after release', async () => {
+    const session = measurement()
+    const { sessionId } = session.start(input)
+    expect(session.historyDeletionBlocked.value).toBe(true)
+    await vi.waitFor(() => expect(session.runningSaveState.value?.phase).toBe('saved'))
+    const update = vi
+      .spyOn(history, 'updateSession')
+      .mockRejectedValueOnce(new Error('write failed'))
+    tick(1000)
+    session.finish('user-finish')
+    await vi.waitFor(() => expect(session.resultSaveState.value?.phase).toBe('failed'), frozenClock)
+    const expected = { sessionId, revision: 1, status: 'completed' as const }
+    expect(session.historyDeletionBlocked.value).toBe(true)
+    const open = vi.spyOn(indexedDB, 'open')
+    await expect(history.deleteSession(expected)).rejects.toMatchObject({ reason: 'busy' })
+    expect(open).not.toHaveBeenCalled()
+    tick(5000)
+    await vi.waitFor(() => expect(locks.held.size).toBe(0), frozenClock)
+    expect(session.historyDeletionBlocked.value).toBe(false)
+    expect((await read(sessionId))?.minutes).toHaveLength(1)
+    await history.deleteSession(expected)
+    const create = vi.spyOn(history, 'createSession')
+    tick(120_000)
+    expect(await read(sessionId)).toBeNull()
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('keeps a dirty older minute when a failed checkpoint is superseded by the final snapshot', async () => {
     const session = measurement()
     const { sessionId } = session.start(input)
