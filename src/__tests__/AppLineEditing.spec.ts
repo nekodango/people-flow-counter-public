@@ -11,6 +11,7 @@ import CounterPanel from '@/components/CounterPanel.vue'
 import CountingLineControls from '@/components/CountingLineControls.vue'
 import CountingLineOverlay from '@/components/CountingLineOverlay.vue'
 import PoseOverlay from '@/components/PoseOverlay.vue'
+import { useMeasurementSession } from '@/composables/useMeasurementSession'
 import type { UsePoseDetectionOptions } from '@/composables/usePoseDetection'
 import type { PoseDetectorFactory, PoseDetectorLike } from '@/ml/createMoveNetDetector'
 import type { CameraError, CameraStatus } from '@/types/camera'
@@ -35,7 +36,7 @@ interface MockAppState {
   downshiftReason: Ref<'compute-and-gap-slow' | 'compute-and-long-gap' | null> | null
   poses: ShallowRef<DetectedPose[]> | null
   poseError: Ref<PoseDetectorError | null> | null
-  inferenceTimestamp: Ref<number> | null
+  inferenceTimestamp: Ref<number | null> | null
   startCamera: ReturnType<typeof vi.fn<() => Promise<void>>>
   stopCamera: ReturnType<typeof vi.fn<() => void>>
   switchDevice: ReturnType<typeof vi.fn<(deviceId: string) => Promise<void>>>
@@ -159,6 +160,13 @@ function prepareAppVideoFrameHarness(video: HTMLVideoElement): AppVideoFrameHarn
   }
 }
 
+vi.mock('@/composables/useMeasurementSession', { spy: true })
+
+function currentSession() {
+  const results = vi.mocked(useMeasurementSession).mock.results
+  return results[results.length - 1]!.value as ReturnType<typeof useMeasurementSession>
+}
+
 vi.mock('@/composables/useCamera', async () => {
   const { computed, ref, shallowRef } = await import('vue')
   const stream = shallowRef<MediaStream | null>({} as MediaStream)
@@ -192,7 +200,7 @@ vi.mock('@/composables/useCamera', async () => {
 
 vi.mock('@/composables/usePoseDetection', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/composables/usePoseDetection')>()
-  const { ref, shallowRef } = await import('vue')
+  const { ref, shallowRef, watch } = await import('vue')
   const sourceWidth = ref(640)
   const sourceHeight = ref(480)
   const poseContinuityEpoch = ref(0)
@@ -203,7 +211,15 @@ vi.mock('@/composables/usePoseDetection', async (importOriginal) => {
   const downshiftReason = ref<'compute-and-gap-slow' | 'compute-and-long-gap' | null>(null)
   const poses = shallowRef<DetectedPose[]>([])
   const poseError = ref<PoseDetectorError | null>(null)
-  const inferenceTimestamp = ref(0)
+  const inferenceTimestamp = ref<number | null>(null)
+  let sequence = 0
+  watch(
+    poses,
+    () => {
+      sequence++
+    },
+    { flush: 'sync' },
+  )
   mockState.sourceWidth = sourceWidth
   mockState.sourceHeight = sourceHeight
   mockState.poseContinuityEpoch = poseContinuityEpoch
@@ -252,6 +268,8 @@ vi.mock('@/composables/usePoseDetection', async (importOriginal) => {
         downshiftReason,
         reconfigurationState: ref('high'),
         reconfigurationError: ref(null),
+        getStartedInferenceSequence: () => sequence,
+        getPublishedInferenceSequence: () => sequence,
         setVideoElement: mockState.setVideoElement,
       }
     },
@@ -281,7 +299,20 @@ function latestMeasurementResult(wrapper: ReturnType<typeof mount>): Measurement
   return result as MeasurementResultV1
 }
 
+function expectFinalAggregation(result: MeasurementResultV1) {
+  const aggregation = currentSession().minuteAggregation.value!
+  expect(aggregation.sessionId).toBe(result.sessionId)
+  expect(aggregation.checkpointAt).toBe(Date.parse(result.endedAt))
+  expect([aggregation.totalIn, aggregation.totalOut]).toEqual([
+    result.derivedCounts.in,
+    result.derivedCounts.out,
+  ])
+}
+
+let monotonicMs = 0
+
 async function publishPoseFrame(timestamp: number, y: number): Promise<void> {
+  monotonicMs = Math.max(monotonicMs, timestamp)
   mockState.inferenceTimestamp!.value = timestamp
   mockState.poses!.value = [
     {
@@ -315,6 +346,10 @@ async function publishBToACrossing(startedAt = 100): Promise<void> {
 describe('App Line editing integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    monotonicMs = 0
+    vi.spyOn(performance, 'now').mockImplementation(
+      () => mockState.runtimePoseDetectionOptions?.now?.() ?? monotonicMs,
+    )
     mockState.sourceWidth!.value = 640
     mockState.sourceHeight!.value = 480
     mockState.poseContinuityEpoch!.value = 0
@@ -325,7 +360,7 @@ describe('App Line editing integration', () => {
     mockState.downshiftReason!.value = null
     mockState.poses!.value = []
     mockState.poseError!.value = null
-    mockState.inferenceTimestamp!.value = 0
+    mockState.inferenceTimestamp!.value = null
     mockState.runtimePoseDetectionOptions = null
     mockState.status!.value = 'active'
     mockState.cameraError!.value = null
@@ -1181,6 +1216,162 @@ describe('App Line editing integration', () => {
     wrapper.unmount()
   })
 
+  it('assigns a crossing confirmed in the next minute to that minute and matches the result panel', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-08-30T23:59:59.500Z'))
+    const wrapper = mountApp()
+    await wrapper.get('.reverse-direction-button').trigger('click')
+    await startMeasurementSession(wrapper)
+    await publishAToBCrossing()
+    // Wall-clock corrections during measurement must not affect the result.
+    vi.setSystemTime(new Date('2026-09-03T00:00:00Z'))
+    await measurementSessionButton(wrapper).trigger('click')
+    const result = latestMeasurementResult(wrapper)
+    expectFinalAggregation(result)
+    expect(result.endedAt).toBe('2026-08-31T00:00:00.151Z')
+    const aggregation = currentSession().minuteAggregation.value!
+    expect(aggregation.minutes).toMatchObject([
+      { in: 0, out: 0, measuredMs: 500, observedMs: 400 },
+      { in: 0, out: 1, measuredMs: 151, observedMs: 150 },
+    ])
+    const counts = wrapper.get('.measurement-result-counts').text()
+    expect(counts).toContain(`IN ${aggregation.totalIn}`)
+    expect(counts).toContain(`OUT ${aggregation.totalOut}`)
+    wrapper.unmount()
+  })
+
+  it('closes empty minutes exactly at the boundary without extending the last observation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-08-30T12:00:00Z'))
+    const wrapper = mountApp()
+    await startMeasurementSession(wrapper)
+    for (const timestamp of [100, 400, 700]) {
+      monotonicMs = timestamp
+      mockState.inferenceTimestamp!.value = timestamp
+      mockState.poses!.value = []
+      await nextTick()
+    }
+    monotonicMs = 900
+    mockState.inferenceTimestamp!.value = null
+    mockState.poses!.value = []
+    await nextTick()
+    expect(currentSession().minuteAggregation.value!.lastFrameMs).toBe(700)
+    monotonicMs = 120_000
+    await measurementSessionButton(wrapper).trigger('click')
+    expect(currentSession().minuteAggregation.value!.minutes).toMatchObject([
+      { in: 0, out: 0, measuredMs: 60_000, observedMs: 600 },
+      { in: 0, out: 0, measuredMs: 60_000, observedMs: 0 },
+    ])
+    wrapper.unmount()
+  })
+
+  it('excludes an in-flight inference started on the same clock tick as Start', async () => {
+    const estimatePoses = vi.fn<PoseDetectorLike['estimatePoses']>().mockResolvedValue([])
+    mockState.runtimePoseDetectionOptions = {
+      detectorFactory: async () => ({
+        currentDimension: 256,
+        estimatePoses,
+        reset: () => {},
+        dispose: () => {},
+        reconfigureDimension: () => {},
+      }),
+      now: () => monotonicMs,
+    }
+    const wrapper = mountApp()
+    const video = wrapper.get<HTMLVideoElement>('video')
+    const frames = prepareAppVideoFrameHarness(video.element)
+    await video.trigger('canplay')
+    await flushPromises()
+    for (const started of [0, 250, 500, 750, 1000, 1140, 1280, 1420]) {
+      monotonicMs = started
+      frames.fireFrame(started)
+      monotonicMs += 80
+      await flushPromises()
+    }
+    let resolve!: (poses: TensorFlowPose[]) => void
+    estimatePoses.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        }),
+    )
+    monotonicMs = 1600
+    frames.fireFrame(monotonicMs)
+    await startMeasurementSession(wrapper)
+    monotonicMs += 80
+    resolve([])
+    await flushPromises()
+    expect(currentSession().minuteAggregation.value!.lastFrameMs).toBeNull()
+    monotonicMs = 1850
+    frames.fireFrame(monotonicMs)
+    await flushPromises()
+    expect(currentSession().minuteAggregation.value!.lastFrameMs).toBe(1850)
+    wrapper.unmount()
+  })
+
+  it('rejects late frames before tracking, across start, finish and restart', async () => {
+    const wrapper = mountApp()
+    const tracks = () => wrapper.getComponent(PoseOverlay).props('lineCrossingDebug')!.tracks
+    monotonicMs = 500
+    await startMeasurementSession(wrapper)
+    await publishPoseFrame(499, 320)
+    expect(tracks()).toEqual([])
+    expect(currentSession().minuteAggregation.value!.lastFrameMs).toBeNull()
+    await publishAToBCrossing(600)
+    monotonicMs = 1300
+    await measurementSessionButton(wrapper).trigger('click')
+    const completed = currentSession().minuteAggregation.value!
+    expect(completed.totalIn).toBe(1)
+    await publishPoseFrame(1250, 160)
+    expect(tracks()).toEqual([])
+    expect(currentSession().minuteAggregation.value).toBe(completed)
+    monotonicMs = 1500
+    await startMeasurementSession(wrapper)
+    await publishPoseFrame(1400, 320)
+    expect(tracks()).toEqual([])
+    expect(currentSession().minuteAggregation.value).toMatchObject({
+      minutes: [],
+      totalIn: 0,
+      totalOut: 0,
+      lastFrameMs: null,
+    })
+    expect(completed.totalIn).toBe(1)
+    wrapper.unmount()
+  })
+
+  it.each(['quality', 'camera', 'resolution', 'invalid size'] as const)(
+    'breaks observation continuity on %s changes and ignores duplicate frames',
+    async (change) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-08-30T12:00:00Z'))
+      const wrapper = mountApp()
+      await startMeasurementSession(wrapper)
+      await publishPoseFrame(100, 320)
+      await publishPoseFrame(200, 320)
+      if (change === 'quality') mockState.poseContinuityEpoch!.value++
+      if (change === 'camera') mockState.stream!.value = {} as MediaStream
+      if (change === 'resolution') mockState.sourceWidth!.value = 800
+      if (change === 'invalid size') {
+        mockState.sourceWidth!.value = 0
+        await publishPoseFrame(250, 320)
+        mockState.sourceWidth!.value = 640
+      }
+      expect(currentSession().minuteAggregation.value!.lastFrameMs).toBe(200)
+      await publishPoseFrame(400, 320)
+      await publishPoseFrame(400, 320)
+      await publishPoseFrame(350, 320)
+      await publishPoseFrame(500, 320)
+      monotonicMs = 700
+      mockState.poseError!.value = { code: 'inference-failed' }
+      await nextTick()
+      expect(latestMeasurementResult(wrapper).endReason).toBe('inference-failed')
+      expect(currentSession().minuteAggregation.value!.minutes).toMatchObject([
+        { measuredMs: 700, observedMs: 200, in: 0, out: 0 },
+      ])
+      wrapper.unmount()
+    },
+  )
+
   it('reviews a complete normal Session from immutable Result data', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-08-30T05:10:20.123Z'))
@@ -1189,7 +1380,7 @@ describe('App Line editing integration', () => {
     await startMeasurementSession(wrapper)
     await publishAToBCrossing()
     await publishBToACrossing(1_000)
-    vi.setSystemTime(new Date('2026-08-30T05:40:20.123Z'))
+    monotonicMs = 30 * 60_000
     await measurementSessionButton(wrapper).trigger('click')
 
     const result = latestMeasurementResult(wrapper)
@@ -1220,7 +1411,7 @@ describe('App Line editing integration', () => {
 
     await startMeasurementSession(wrapper)
     await publishAToBCrossing()
-    vi.setSystemTime(new Date('2026-08-30T05:40:20.123Z'))
+    monotonicMs = 30 * 60_000
     await measurementSessionButton(wrapper).trigger('click')
 
     const result = latestMeasurementResult(wrapper)
@@ -1267,6 +1458,7 @@ describe('App Line editing integration', () => {
     await publishPoseFrame(100, 320)
     await publishPoseFrame(350, 320)
     await publishPoseFrame(400, 160)
+    monotonicMs = 651
     mockState.inferenceTimestamp!.value = 650
     mockState.poses!.value = [
       {
@@ -1345,6 +1537,7 @@ describe('App Line editing integration', () => {
     await nextTick()
 
     expect(measurementSessionButton(wrapper).text()).toBe('計測を開始')
+    expectFinalAggregation(latestMeasurementResult(wrapper))
     expect(latestMeasurementResult(wrapper).endReason).toBe('page-hidden')
     expect(wrapper.get('.measurement-session-status').text()).toBe(
       '画面が非表示になったため計測を終了しました',
@@ -1376,6 +1569,7 @@ describe('App Line editing integration', () => {
     await nextTick()
 
     expect(measurementSessionButton(wrapper).text()).toBe('計測を開始')
+    expectFinalAggregation(latestMeasurementResult(wrapper))
     expect(latestMeasurementResult(wrapper).endReason).toBe('source-lost')
     expect(wrapper.get('.measurement-session-status').text()).toBe(
       'カメラ入力が停止したため計測を終了しました',
@@ -1394,6 +1588,7 @@ describe('App Line editing integration', () => {
     await publishAToBCrossing()
     await publishBToACrossing(1_000)
     mockState.poses!.value = []
+    monotonicMs = 1_700
     mockState.inferenceTimestamp!.value = 1_700
     await nextTick()
     expect(panel.props('sessionRunning')).toBe(true)
@@ -1404,6 +1599,7 @@ describe('App Line editing integration', () => {
     panel.vm.$emit('finish-session')
     await nextTick()
     const result = latestMeasurementResult(wrapper)
+    expectFinalAggregation(result)
     expect(result).toMatchObject({
       endReason: 'inference-failed',
       rawCounts: { aToB: 1, bToA: 1 },

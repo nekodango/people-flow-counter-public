@@ -265,14 +265,14 @@ export class LineCrossingEngine {
     const geometry = this.createConfiguredGeometry(frame)
     if (!geometry || !isFiniteNumber(frame.timestamp)) {
       this.reset()
-      return { events: [], debug: this.debug }
+      return { accepted: false, events: [], debug: this.debug }
     }
 
     if (this.geometry && !sameContext(this.geometry, geometry)) this.reset()
     this.geometry = geometry
 
     if (this.lastFrameTimestamp !== null && frame.timestamp <= this.lastFrameTimestamp) {
-      return { events: [], debug: this.debug }
+      return { accepted: false, events: [], debug: this.debug }
     }
     this.lastFrameTimestamp = frame.timestamp
     this.pruneExpiredTracks(frame.timestamp)
@@ -320,7 +320,7 @@ export class LineCrossingEngine {
       latestCrossingPoint: this.latestCrossingPoint,
     }
 
-    return { events, debug: this.debug }
+    return { accepted: true, events, debug: this.debug }
   }
 
   private createConfiguredGeometry(frame: LineCrossingFrame): GeometryContext | null {

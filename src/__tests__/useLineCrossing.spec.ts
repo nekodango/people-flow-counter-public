@@ -34,6 +34,7 @@ function pose(
 function createMockEngine(events: LineCrossingEvent[] = []) {
   return {
     processFrame: vi.fn<LineCrossingEngineLike['processFrame']>().mockReturnValue({
+      accepted: true,
       events,
       debug: EMPTY_DEBUG,
     }),

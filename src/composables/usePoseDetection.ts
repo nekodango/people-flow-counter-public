@@ -84,6 +84,8 @@ export function usePoseDetection(options: UsePoseDetectionOptions = {}) {
   let videoElement: HTMLVideoElement | null = null
   let disposed = false
   let generation = 0
+  let startedInferenceSequence = 0
+  let publishedInferenceSequence = 0
   let inFlight = false
   let resetPending = false
   let disposePending: PoseDetectorLike | null = null
@@ -373,6 +375,7 @@ export function usePoseDetection(options: UsePoseDetectionOptions = {}) {
     inferenceStartedAt: number,
   ): Promise<void> {
     inFlight = true
+    const sequence = ++startedInferenceSequence
     const startedAt = now()
 
     try {
@@ -409,6 +412,7 @@ export function usePoseDetection(options: UsePoseDetectionOptions = {}) {
         currentVideo.videoHeight,
         startedAt,
       )
+      publishedInferenceSequence = sequence
       inferenceTimestamp.value = startedAt
       inferenceTimeMs.value = durationMs
       inferenceFps.value =
@@ -574,6 +578,9 @@ export function usePoseDetection(options: UsePoseDetectionOptions = {}) {
     reconfigurationState: readonly(reconfigurationState),
     reconfigurationError: readonly(reconfigurationError),
     targetInferenceFps,
+    // Disambiguate in-flight and queued results when the browser rounds two clock reads to one tick.
+    getStartedInferenceSequence: () => startedInferenceSequence,
+    getPublishedInferenceSequence: () => publishedInferenceSequence,
     setVideoElement,
     resetPoseContinuity,
   }
