@@ -48,6 +48,39 @@ function measurement() {
   })
 }
 
+const writeOperations = ['createSession', 'updateSession'] as const
+// Let fake-indexeddb deliver request events without advancing any retry timer.
+const frozenClock = { interval: 0 }
+
+async function finishDuringWrite(operation: (typeof writeOperations)[number]) {
+  const session = measurement()
+  const create = vi.spyOn(history, 'createSession')
+  const update = vi.spyOn(history, 'updateSession')
+  const write = operation === 'createSession' ? create : update
+  let failWrite!: (error: Error) => void
+  write.mockImplementationOnce(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        failWrite = reject
+      }),
+  )
+
+  const { sessionId } = session.start(input)
+  tick(4900)
+  session.recordCrossingEvents([crossing('A_TO_B')], elapsed)
+  tick(100)
+  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce(), frozenClock)
+  tick(100)
+  session.recordCrossingEvents([crossing('B_TO_A')], elapsed)
+  const result = session.finish('user-finish')
+  expect(session.latestResult.value).toBe(result)
+  expect(result.derivedCounts).toEqual({ in: 1, out: 1, total: 2 })
+  expect(session.resultSaveState.value?.phase).toBe('saving')
+  expect(create).toHaveBeenCalledOnce()
+  expect(update).toHaveBeenCalledTimes(operation === 'createSession' ? 0 : 1)
+  return { session, sessionId, write, failWrite }
+}
+
 // Read through a fresh connection as a new page would.
 async function read(id: string) {
   const db = await history.openMeasurementHistory()
@@ -212,6 +245,66 @@ describe('opt-in measurement autosave', () => {
     })
     expect(update.mock.calls.map((call) => call[1])).toEqual([0, 1])
   })
+
+  it.each(writeOperations)(
+    'immediately saves the queued finish after an in-flight %s fails',
+    async (operation) => {
+      const { session, sessionId, write, failWrite } = await finishDuringWrite(operation)
+      failWrite(new Error('In-flight write aborted'))
+
+      await vi.waitFor(
+        () => expect(session.resultSaveState.value?.phase).toBe('saved'),
+        frozenClock,
+      )
+      expect(write).toHaveBeenCalledTimes(2)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(await read(sessionId)).toMatchObject({
+        session: {
+          revision: 1,
+          status: 'completed',
+          endReason: 'user-finish',
+          totalIn: 1,
+          totalOut: 1,
+        },
+        minutes: [
+          { in: 1, out: 0, measuredMs: 5000, observedMs: 100 },
+          { in: 0, out: 1, measuredMs: 101, observedMs: 100 },
+        ],
+      })
+    },
+  )
+
+  it.each(writeOperations)(
+    'backs off after the immediate final attempt also fails at %s',
+    async (operation) => {
+      const { session, sessionId, write, failWrite } = await finishDuringWrite(operation)
+      write.mockRejectedValue(new Error('Storage remains unavailable'))
+      failWrite(new Error('In-flight write aborted'))
+
+      let attempts = 2 // The running write and the immediate final attempt.
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(attempts), frozenClock)
+      for (const delay of [5000, 15_000, 30_000]) {
+        tick(delay - 1)
+        expect(vi.getTimerCount()).toBe(1)
+        expect(write).toHaveBeenCalledTimes(attempts)
+        tick(1)
+        attempts++
+        await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(attempts), frozenClock)
+      }
+      expect(vi.getTimerCount()).toBe(0)
+      tick(120_000)
+      expect(write).toHaveBeenCalledTimes(5)
+      expect(session.resultSaveState.value).toMatchObject({
+        phase: 'failed',
+        savedThrough: operation === 'createSession' ? null : startMs,
+      })
+      const emptyParent = {
+        session: expect.objectContaining({ revision: 0, status: 'running' }),
+        minutes: [],
+      }
+      expect(await read(sessionId)).toEqual(operation === 'createSession' ? null : emptyParent)
+    },
+  )
 
   it('retains the committed baseline on final failure and retries the same absolute counts once', async () => {
     const session = measurement()

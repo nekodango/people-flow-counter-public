@@ -78,14 +78,16 @@ export function startMeasurementAutosave(
   }
 
   async function drain() {
-    if (writing || retryTimer !== undefined || failures > RETRY_DELAYS_MS.length) return
+    if (disposed || writing || retryTimer !== undefined || failures > RETRY_DELAYS_MS.length) return
     writing = true
+    let attemptedRequest = latest
     if (state.value.phase !== 'failed') publish('saving')
     try {
       // With an open connection an idle writer can start the page-hidden transaction immediately.
       db ??= await openMeasurementHistory()
       while (!disposed && committed !== latest) {
-        const target = committed ? latest : initial
+        attemptedRequest = latest
+        const target = committed ? attemptedRequest : initial
         const record = historyRecord(target, sourceKind, timeZone, revision + 1)
         if (committed) {
           // Phase A preserves the identity of every untouched minute in subsequent snapshots.
@@ -104,6 +106,12 @@ export function startMeasurementAutosave(
       closeConnection()
       if (disposed) return
       publish('failed')
+      if (attemptedRequest.reason === null && latest.reason !== null) {
+        // Finish arrived during this attempt. Release the writer before servicing it.
+        // The next attempt serves the final request even if it must create the empty parent first.
+        queueMicrotask(() => void drain())
+        return
+      }
       const delay = RETRY_DELAYS_MS[failures++]
       if (delay !== undefined) {
         retryTimer = setTimeout(() => {
@@ -135,7 +143,7 @@ export function startMeasurementAutosave(
     latest = { aggregation: final, reason }
     clearTimeout(retryTimer)
     retryTimer = undefined
-    // Give the final snapshot an immediate attempt even if periodic retries were exhausted.
+    // Give finish its own retry budget, including when a running write still owns the queue.
     failures = 0
     void drain()
   }
