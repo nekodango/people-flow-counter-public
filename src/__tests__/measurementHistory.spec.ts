@@ -7,8 +7,10 @@ import {
   getSession,
   listSessions,
   openMeasurementHistory,
+  recoverInterruptedSessions,
   updateSession,
 } from '@/storage/measurementHistory'
+import { stubMeasurementLocks } from './testMeasurementLocks'
 import type { HistorySessionV1 } from '@/types/measurementHistory'
 import type { MinuteRow } from '@/types/minuteAggregation'
 
@@ -401,5 +403,147 @@ describe('measurement history', () => {
       upgrade.onerror = () => reject(upgrade.error)
     })
     await expect(openMeasurementHistory()).rejects.toMatchObject({ name: 'VersionError' })
+  })
+})
+
+describe('interrupted measurement history recovery', () => {
+  beforeEach(() => {
+    stubMeasurementLocks()
+  })
+
+  it('commits only the parent and reads the same checkpoint and minutes after reopening and repeating recovery', async () => {
+    const savedRows = [{ ...first, out: 3 }, quiet]
+    const running = { ...session, totalOut: 3 }
+    await createSession(db, running, savedRows)
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(minute + 900_000)
+    await recoverInterruptedSessions()
+    db.close()
+    db = await openMeasurementHistory()
+    const expected = {
+      session: {
+        ...running,
+        status: 'interrupted',
+        endReason: 'unexpected-close',
+        endedAt: null,
+        revision: running.revision + 1,
+        lastSavedAt: clock(),
+      },
+      minutes: savedRows,
+    }
+    expect(await getSession(db, id)).toEqual(expected)
+    clock.mockReturnValue(minute + 950_000)
+    await recoverInterruptedSessions()
+    expect(await getSession(db, id)).toEqual(expected)
+    expect(put).toHaveBeenCalledExactlyOnceWith(expected.session)
+  })
+
+  it.each([completed, interrupted])(
+    'leaves a previously $status session untouched',
+    async (final) => {
+      await createSession(db, final, rows)
+      const before = await getSession(db, id)
+      const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+      await recoverInterruptedSessions()
+      expect(put).not.toHaveBeenCalled()
+      expect(await getSession(db, id)).toEqual(before)
+    },
+  )
+
+  it.each(['missing zero minute', 'wrong total', 'invalid observed time'])(
+    'isolates invalid parents and %s while recovering other running sessions',
+    async (fault) => {
+      await createSession(db, session, rows)
+      for (const sessionId of ['a-valid', 'z-valid'])
+        await createSession(db, { ...empty, sessionId })
+      const tx = db.transaction(['sessions', 'minutes'], 'readwrite')
+      tx.objectStore('sessions').add({ sessionId: 'unindexed' })
+      tx.objectStore('sessions').add({
+        ...empty,
+        sessionId: 'invalid-end',
+        endReason: 'page-hidden',
+        lastSavedAt: minute,
+      })
+      const minutes = tx.objectStore('minutes')
+      if (fault === 'missing zero minute') minutes.delete([id, quiet.minuteStart])
+      if (fault === 'wrong total') minutes.put({ ...first, out: 1 })
+      if (fault === 'invalid observed time') minutes.put({ ...quiet, observedMs: -1 })
+      await committed(tx)
+      const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+      await recoverInterruptedSessions()
+      expect(put.mock.calls.map(([parent]) => parent.sessionId)).toEqual(['a-valid', 'z-valid'])
+      for (const sessionId of [id, 'unindexed', 'invalid-end']) {
+        expect(report).toHaveBeenCalledWith(
+          expect.any(String),
+          sessionId,
+          expect.objectContaining({ name: 'DataError' }),
+        )
+      }
+      await expect(getSession(db, id)).rejects.toMatchObject({ name: 'DataError' })
+      for (const sessionId of ['a-valid', 'z-valid']) {
+        expect(await getSession(db, sessionId)).toMatchObject({
+          session: { status: 'interrupted', revision: 1 },
+          minutes: [],
+        })
+      }
+    },
+  )
+
+  it('keeps the lock through a write abort, preserves the old checkpoint and continues with the next parent', async () => {
+    const locks = stubMeasurementLocks()
+    await createSession(db, session, rows)
+    await createSession(db, { ...empty, sessionId: 'z-next' })
+    const before = await getSession(db, id)
+    const original = IDBObjectStore.prototype.put
+    let lockedAtAbort = false
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+      this: IDBObjectStore,
+      value,
+    ) {
+      const req = original.call(this, value)
+      req.onsuccess = () => this.transaction.abort()
+      this.transaction.addEventListener('abort', () => {
+        lockedAtAbort = locks.held.has('people-flow-counter:measurement-history')
+      })
+      return req
+    })
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await recoverInterruptedSessions()
+    expect(lockedAtAbort).toBe(true)
+    expect(locks.held.size).toBe(0)
+    expect(report).toHaveBeenCalledWith(
+      expect.any(String),
+      id,
+      expect.objectContaining({ name: 'AbortError' }),
+    )
+    expect(await getSession(db, id)).toEqual(before)
+    expect((await getSession(db, 'z-next'))?.session.status).toBe('interrupted')
+  })
+
+  it('rejects a stale recovery revision when a newer checkpoint was committed after the scan', async () => {
+    await createSession(db, session, rows)
+    const next = { ...session, totalOut: 1, revision: 2 }
+    const changed = { ...first, out: 1 }
+    const original = IDBObjectStore.prototype.getAll
+    let write: Promise<void> | undefined
+    vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementationOnce(function (
+      this: IDBObjectStore,
+    ) {
+      const request = original.call(this)
+      request.addEventListener('success', () => {
+        write = updateSession(db, session.revision, next, [changed])
+      })
+      return request
+    })
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await recoverInterruptedSessions()
+    await write
+    expect(report).toHaveBeenCalledWith(
+      expect.any(String),
+      id,
+      expect.objectContaining({ name: 'InvalidStateError' }),
+    )
+    expect(await getSession(db, id)).toMatchObject({ session: next, minutes: [changed, quiet] })
   })
 })

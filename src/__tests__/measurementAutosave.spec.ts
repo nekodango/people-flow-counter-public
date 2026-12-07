@@ -112,6 +112,11 @@ afterEach(() => {
 })
 
 describe('opt-in measurement autosave', () => {
+  beforeEach(() => {
+    // Exercise the writer's own lock requests, commits and retries after the startup check.
+    vi.spyOn(history, 'recoverInterruptedSessions').mockResolvedValue(undefined)
+  })
+
   it.each([
     ['production', undefined],
     ['production', 'true'],
@@ -126,6 +131,7 @@ describe('opt-in measurement autosave', () => {
     tick()
     session.recordCrossingEvents([crossing('A_TO_B')])
     expect(session.finish('user-finish').derivedCounts.in).toBe(1)
+    expect(history.recoverInterruptedSessions).not.toHaveBeenCalled()
     expect(access).not.toHaveBeenCalled()
     expect(locks.request).not.toHaveBeenCalled()
     expect(session.resultSaveState.value).toBeNull()
@@ -617,5 +623,103 @@ describe('opt-in measurement autosave', () => {
     expect(await read(result.sessionId)).toMatchObject({
       session: { status: 'completed', endReason: 'source-ended', totalIn: 1 },
     })
+  })
+})
+
+describe('startup history recovery and autosave', () => {
+  it('queues a synchronous start and finish until its own recovery lock is released', async () => {
+    const request = locks.request.getMockImplementation()!
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    locks.request.mockImplementationOnce((name, options, callback) =>
+      request(name, options, async (lock) => {
+        await held
+        return callback(lock)
+      }),
+    )
+
+    const open = vi.spyOn(indexedDB, 'open')
+    const session = measurement()
+    expect(locks.held.size).toBe(1)
+    const { sessionId } = session.start(input)
+    tick()
+    session.recordCrossingEvents([crossing('B_TO_A')])
+    expect(session.finish('user-finish').derivedCounts.out).toBe(1)
+    expect(session.resultSaveState.value?.phase).toBe('saving')
+    await Promise.resolve()
+    expect(locks.request).toHaveBeenCalledOnce()
+    expect(open).not.toHaveBeenCalled()
+
+    release()
+    await vi.waitFor(() => expect(session.resultSaveState.value?.phase).toBe('saved'))
+    expect(locks.request).toHaveBeenCalledTimes(2)
+    expect(locks.held.size).toBe(0)
+    expect(await read(sessionId)).toMatchObject({
+      session: { status: 'completed', revision: 1, totalOut: 1 },
+      minutes: [
+        { out: 0, measuredMs: 5000 },
+        { out: 1, measuredMs: 1 },
+      ],
+    })
+  })
+
+  it('skips a live writer without opening the DB and recovers at the next safe startup', async () => {
+    const recovery = vi.spyOn(history, 'recoverInterruptedSessions')
+    const scope = effectScope()
+    const owner = scope.run(measurement)!
+    const { sessionId } = owner.start(input)
+    await vi.waitFor(() => expect(owner.runningSaveState.value?.phase).toBe('saved'))
+    const before = await read(sessionId)
+    const open = vi.spyOn(indexedDB, 'open')
+    measurement()
+    await recovery.mock.results[recovery.mock.results.length - 1]!.value
+    expect(open).not.toHaveBeenCalled()
+    expect(await read(sessionId)).toEqual(before)
+    scope.stop()
+    await vi.waitFor(() => expect(locks.held.size).toBe(0))
+    tick(120_000)
+    expect(await read(sessionId)).toEqual(before)
+    measurement()
+    await recovery.mock.results[recovery.mock.results.length - 1]!.value
+    expect(await read(sessionId)).toMatchObject({
+      session: { status: 'interrupted', endReason: 'unexpected-close', revision: 1 },
+    })
+  })
+
+  it.each(['unsupported', 'throws', 'rejects'])(
+    'skips DB access when startup lock acquisition %s',
+    async (mode) => {
+      const open = vi.spyOn(indexedDB, 'open')
+      const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+      if (mode === 'unsupported') vi.stubGlobal('navigator', {})
+      if (mode === 'throws')
+        locks.request.mockImplementationOnce(() => {
+          throw new Error('denied')
+        })
+      if (mode === 'rejects') locks.request.mockRejectedValueOnce(new Error('denied'))
+      const session = measurement()
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(mode === 'unsupported' ? 0 : 1))
+      expect(session.isRunning.value).toBe(false)
+      expect(open).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  )
+
+  it('allows a fresh writer to save after the startup database open fails', async () => {
+    vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+      throw new DOMException('Access denied', 'SecurityError')
+    })
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const session = measurement()
+    const { sessionId } = session.start(input)
+    session.finish('user-finish')
+    await vi.waitFor(() => expect(session.resultSaveState.value?.phase).toBe('saved'))
+    expect(report).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ name: 'SecurityError' }),
+    )
+    expect((await read(sessionId))?.session.status).toBe('completed')
   })
 })
