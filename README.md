@@ -30,6 +30,7 @@ This edited clip shows a crossing in each direction. One adds 1 to OUT and the o
 Use a browser with camera access and working WebGL. Open the app over HTTPS, or use `localhost` for local development. The layout adapts to phones and tablets in portrait and landscape. You can draw the line by touch, mouse, or pen.
 
 - As of December 2, 2026, the online Beta has passed testing over HTTPS on Vercel in **Chrome on Mac** and **Safari on iPhone**.
+- A user tested autosave and session history in a dedicated Phase B/C build on Mac Chrome and iPhone Safari. Autosave is off in the public online Beta. [Phase B/C device test results (Japanese)](./docs/testing/phase-bc-real-device-validation-2026-12.md)
 - **Earlier performance tests** checked how detection quality adjusts to device speed on Mac, Xperia 1 II, iPad, Teclast T50 mini, and moto g64 5G. There is no recorded retest of the current Beta on those mobile devices. [Device test notes (Japanese)](./docs/performance/phase-5-real-device-validation.md)
 - Compatibility with other browser and device combinations is unverified.
 
@@ -61,6 +62,7 @@ People Flow Counterは、ご自身のカメラで人の通過回数を試せる�
 
 - カメラの利用許可とWebGLが必要です。HTTPSまたは開発時の `localhost` で開いてください。スマートフォン・タブレットの縦画面・横画面に応じて配置が変わり、タッチ・マウス・ペンで線を引けます。
 - 2026年12月2日時点で、VercelのHTTPS環境で **MacのChrome** と **iPhoneのSafari** によるオンラインBetaの実機試験に合格しています。
+- 利用者がMacのChromeとiPhoneのSafariで、Phase B・Cの専用テストビルドの自動保存と計測履歴を確認しました。公開中のオンラインBetaでは自動保存はOFFです。[Phase B・Cの実機検証記録](./docs/testing/phase-bc-real-device-validation-2026-12.md)
 - 過去にはMac、Xperia 1 II、iPad、Teclast T50 mini、moto g64 5Gで端末性能に応じた推論品質の調整を確認しました。これらのモバイル端末で現行Betaを再試験した記録はありません。その他の端末・ブラウザの組み合わせも未検証です。[過去の実機試験記録](./docs/performance/phase-5-real-device-validation.md)
 - 初回はGoogleのTensorFlow Hubから推論モデルを取得するため通信が必要です。オフラインでの新規起動・再読み込みには対応していません。
 - 直前に終了した計測結果はページのメモリ内だけに残り、再読み込みやページを閉じると失われます。必要な数値は控えてください。結果の永続保存、計測履歴、QR出力は未実装です。
