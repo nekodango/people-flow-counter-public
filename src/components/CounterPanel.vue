@@ -144,17 +144,17 @@ async function confirmReset(): Promise<void> {
     <div class="counter-values">
       <div class="counter-card counter-card--in">
         <span>{{ t('counter.in') }}</span>
-        <strong>{{ inCount }}</strong>
+        <strong :style="{ '--digits': String(inCount).length }">{{ inCount }}</strong>
       </div>
       <div class="counter-card counter-card--out">
         <span>{{ t('counter.out') }}</span>
-        <strong>{{ outCount }}</strong>
+        <strong :style="{ '--digits': String(outCount).length }">{{ outCount }}</strong>
       </div>
     </div>
 
     <p class="counter-total">
       <span>{{ t('counter.total') }}</span>
-      <strong>{{ total }}</strong>
+      <strong :style="{ '--digits': String(total).length }">{{ total }}</strong>
     </p>
 
     <div class="counter-actions">
@@ -320,6 +320,7 @@ async function confirmReset(): Promise<void> {
 }
 
 .counter-card {
+  container-type: inline-size;
   display: grid;
   min-width: 0;
   padding: 0.875rem;
@@ -344,10 +345,13 @@ async function confirmReset(): Promise<void> {
 }
 
 .counter-card strong {
-  overflow: hidden;
-  font-size: clamp(2.5rem, 10vw, 4rem);
+  --preferred-size: clamp(2.5rem, 10vw, 4rem);
+  /* Budget two thirds of an em per digit. Wrap very long counts at the size floor. */
+  font-size: var(--preferred-size);
+  font-size: clamp(1rem, 150cqi / var(--digits), var(--preferred-size));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   line-height: 1.05;
-  text-overflow: ellipsis;
 }
 
 .counter-total {
@@ -534,22 +538,29 @@ dialog p {
   }
 
   .counter-card {
-    padding: 0.5rem;
+    padding: 0.5rem 0.25rem;
   }
 
   .counter-card strong {
-    font-size: clamp(1.75rem, 7vw, 2.5rem);
+    --preferred-size: clamp(1.75rem, 7vw, 2.5rem);
   }
 
   .counter-total {
+    container-type: inline-size;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-content: center;
     justify-items: center;
     gap: 0.125rem;
-    padding: 0.5rem;
+    padding: 0.5rem 0.25rem;
     border-radius: 0.75rem;
     background: #ffffff;
     text-align: center;
+  }
+
+  .counter-total strong {
+    font-size: clamp(1rem, 150cqi / var(--digits), 1.5rem);
+    overflow-wrap: anywhere;
   }
 
   .counter-actions {

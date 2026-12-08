@@ -50,6 +50,29 @@ describe('CounterPanel', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    [10, 106],
+    [100, 999],
+    [1000, 1234],
+    [12345, 54321],
+    [123456, 654321],
+  ])('renders the full counts after updating IN to %i and OUT to %i', async (inCount, outCount) => {
+    const wrapper = mountPanel()
+    const total = inCount + outCount
+    await wrapper.setProps({ inCount, outCount, total })
+
+    for (const [selector, count] of [
+      ['.counter-card--in', inCount],
+      ['.counter-card--out', outCount],
+      ['.counter-total', total],
+    ] as const) {
+      const value = wrapper.get<HTMLElement>(selector + ' strong')
+      expect(value.text()).toBe(String(count))
+      expect(value.element.style.getPropertyValue('--digits')).toBe(String(count).length.toString())
+    }
+    wrapper.unmount()
+  })
+
   it('disables Reset while the total is zero', () => {
     const wrapper = mountPanel()
     const resetButton = wrapper.get<HTMLButtonElement>('.reset-button')
