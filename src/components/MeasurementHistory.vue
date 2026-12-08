@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MeasurementHistorySummary from '@/components/MeasurementHistorySummary.vue'
+import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggregation'
+import type { MeasurementIntervalMinutes } from '@/types/measurementIntervalAggregation'
 import {
   deleteSession,
   HistoryDeletionError,
@@ -36,9 +38,20 @@ let request = 0
 // Limit the number of table rows rendered at once, even for a full day of measurements.
 const pageSize = 60
 const page = ref(0)
-const minutes = computed(() => (view.value.kind === 'detail' ? view.value.detail.minutes : []))
-const shownMinutes = computed(() =>
-  minutes.value.slice(page.value * pageSize, (page.value + 1) * pageSize),
+const intervalOptions = [1, 5, 15, 60] as const
+const intervalMinutes = ref<MeasurementIntervalMinutes>(1)
+const rows = computed(() => {
+  if (view.value.kind !== 'detail') return []
+  const { detail } = view.value
+  if (detail.session.status === 'running') return detail.minutes
+  try {
+    return aggregateMeasurementIntervals(detail, intervalMinutes.value).intervals
+  } catch {
+    return null
+  }
+})
+const shownRows = computed(() =>
+  rows.value?.slice(page.value * pageSize, (page.value + 1) * pageSize),
 )
 const seconds = computed(
   () =>
@@ -50,10 +63,21 @@ const seconds = computed(
     }),
 )
 
+function measuredTime(utcMs: number, timeZone: string) {
+  return d(utcMs, {
+    key: 'measurement',
+    timeZone,
+    timeZoneName: 'longOffset',
+    second: '2-digit',
+    fractionalSecondDigits: 3,
+  })
+}
+
 async function load(id: string | null) {
   if (target.value || deleting.value) return
   notice.value = null
   const current = ++request
+  if (id !== selectedId.value) intervalMinutes.value = 1
   selectedId.value = id
   view.value = { kind: 'loading' }
   page.value = 0
@@ -68,7 +92,10 @@ async function load(id: string | null) {
       const detail = db ? await getSession(db, id) : null
       result = detail ? { kind: 'detail', detail } : { kind: 'missing' }
     }
-    if (current === request) view.value = result
+    if (current !== request) return
+    if (result.kind === 'detail' && result.detail.session.status === 'running')
+      intervalMinutes.value = 1
+    view.value = result
   } catch {
     if (current === request) view.value = { kind: 'error' }
   } finally {
@@ -216,7 +243,10 @@ onBeforeUnmount(() => {
           </li>
         </ul>
       </template>
-      <template v-else-if="view.kind === 'detail'">
+      <p v-else-if="view.kind === 'detail' && rows === null" role="alert">
+        {{ t('history.aggregationError') }}
+      </p>
+      <template v-else-if="view.kind === 'detail' && rows">
         <h3>{{ t('history.details') }}</h3>
         <MeasurementHistorySummary :session="view.detail.session" detailed />
         <p v-if="view.detail.session.status === 'running'">{{ t('history.deletion.running') }}</p>
@@ -232,17 +262,26 @@ onBeforeUnmount(() => {
           </button>
           <p v-if="deletionBlocked">{{ t('history.deletion.busy') }}</p>
         </template>
-        <h3 id="history-minutes">{{ t('history.minutes') }}</h3>
-        <div v-if="minutes.length > pageSize" class="history-actions minute-pages">
+        <h3 id="history-minutes">{{ t('history.intervalCounts') }}</h3>
+        <p v-if="view.detail.session.status === 'running'">{{ t('history.intervalPending') }}</p>
+        <label v-else class="interval-selector">
+          {{ t('history.interval') }}
+          <select v-model="intervalMinutes" @change="page = 0">
+            <option v-for="size in intervalOptions" :key="size" :value="size">
+              {{ t('history.intervalOption', size) }}
+            </option>
+          </select>
+        </label>
+        <div v-if="rows.length > pageSize" class="history-actions minute-pages">
           <button type="button" :disabled="page === 0" @click="page--">
             {{ t('history.previous') }}
           </button>
-          <span role="status">{{ page + 1 }} / {{ Math.ceil(minutes.length / pageSize) }}</span>
-          <button type="button" :disabled="(page + 1) * pageSize >= minutes.length" @click="page++">
+          <span role="status">{{ page + 1 }} / {{ Math.ceil(rows.length / pageSize) }}</span>
+          <button type="button" :disabled="(page + 1) * pageSize >= rows.length" @click="page++">
             {{ t('history.next') }}
           </button>
         </div>
-        <p v-if="!minutes.length">{{ t('history.noMinutes') }}</p>
+        <p v-if="!rows.length">{{ t('history.noMinutes') }}</p>
         <div
           v-else
           class="minute-table"
@@ -253,16 +292,26 @@ onBeforeUnmount(() => {
           <table aria-labelledby="history-minutes">
             <thead>
               <tr>
-                <th scope="col">{{ t('history.minute') }}</th>
+                <th scope="col">{{ t('history.intervalStart') }}</th>
                 <th scope="col">{{ t('counter.in') }}</th>
                 <th scope="col">{{ t('counter.out') }}</th>
                 <th scope="col">{{ t('history.measured') }}</th>
                 <th scope="col">{{ t('history.observed') }}</th>
+                <template v-if="view.detail.session.status !== 'running'">
+                  <th scope="col">{{ t('history.measuredStart') }}</th>
+                  <th scope="col">{{ t('history.measuredEnd') }}</th>
+                </template>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in shownMinutes" :key="row.minuteStart">
-                <th scope="row">
+              <tr
+                v-for="row in shownRows"
+                :key="'startUtcMs' in row ? row.startUtcMs : row.minuteStart"
+              >
+                <th v-if="'localStart' in row" scope="row">
+                  {{ row.localStart.replace('T', ' ') }} UTC{{ row.utcOffset }}
+                </th>
+                <th v-else scope="row">
                   {{
                     d(row.minuteStart, {
                       key: 'measurement',
@@ -275,6 +324,10 @@ onBeforeUnmount(() => {
                 <td>{{ row.out }}</td>
                 <td>{{ seconds.format(row.measuredMs / 1000) }}</td>
                 <td>{{ seconds.format(row.observedMs / 1000) }}</td>
+                <template v-if="'startUtcMs' in row">
+                  <td>{{ measuredTime(row.startUtcMs, view.detail.session.timeZone) }}</td>
+                  <td>{{ measuredTime(row.endUtcMs, view.detail.session.timeZone) }}</td>
+                </template>
               </tr>
             </tbody>
           </table>
@@ -360,6 +413,15 @@ h2 button span {
 .history-list li > button,
 #history-minutes {
   margin-top: 1rem;
+}
+.interval-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.interval-selector select {
+  padding-inline: 0.5rem;
 }
 .minute-table {
   overflow-x: auto;

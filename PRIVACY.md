@@ -36,7 +36,7 @@ Only one tab at a time can save measurements to the same test site in a browser 
 
 Committed checkpoints survive a reload in the same browser profile and site. Closing or hiding the page can interrupt the final save. When the test page opens and can acquire the save lock, it checks unfinished records and marks valid ones as interrupted at their last saved checkpoint. The end time stays unknown, including when the final save failed.
 
-In the test build, open **Measurement history** to view saved sessions and their per-minute counts and durations. Refresh to read the latest saved checkpoint, including for a measurement that may still be running in another tab. Viewing history does not change the records or send them off this device. The public Beta has no history viewer.
+In the test build, open **Measurement history** to view saved sessions and their per-minute counts and durations. For completed or interrupted measurements, you can group the saved minutes into 1-, 5-, 15- or 60-minute intervals. The browser calculates these views in memory without saving additional records. Refresh to read the latest saved checkpoint, including for a measurement that may still be running in another tab. Viewing history does not change the records or send them off this device. The public Beta has no history viewer.
 
 From a measurement’s details, you can permanently delete a completed or interrupted session and all its per-minute data. Confirm the start time and IN/OUT counts before deleting. This affects only that session on this device, in this browser profile and test-site origin. No deletion request is sent to a server. An unconfirmed session must first be finalized by saving or by startup recovery. Deletion requires Web Locks. While a tab is saving or waiting to retry, the save lock prevents deletion. If the record changes, refresh and review it again.
 
@@ -80,7 +80,7 @@ Betaのアプリコードにはアクセス解析・テレメトリーの組み�
 
 保存が完了した分は、同じブラウザプロファイルで同じサイトを再読み込みしても残ります。ページを閉じたり非表示にしたりすると、最後の書込みが完了しない場合があります。テストページを開いた際に保存用ロックを取得できた場合は、未完了の履歴を確認し、整合性の取れた計測結果を最後の保存済みチェックポイントまでの中断記録として確定します。最終保存が失敗した場合も含め、終了時刻は不明のままです。
 
-テストビルドの「計測履歴」では、保存済みの計測と、1分ごとの人数・計測時間・観測時間を確認できます。「更新」を押すと、別のタブで計測が続いている可能性のある履歴も、最後に保存できた範囲まで読み直せます。閲覧による記録の変更や端末外への送信はありません。公開Betaには履歴画面はありません。
+テストビルドの「計測履歴」では、保存済みの計測と、1分ごとの人数・計測時間・観測時間を確認できます。完了または中断が確定した計測は、1・5・15・60分の粒度で表示できます。集計は端末のメモリ上で行い、結果を追加保存しません。「更新」を押すと、別のタブで計測が続いている可能性のある履歴も、最後に保存できた範囲まで読み直せます。閲覧による記録の変更や端末外への送信はありません。公開Betaには履歴画面はありません。
 
 履歴詳細で開始日時とIN・OUT人数を確認し、完了または中断が確定した履歴1件と、その1分ごとの集計データを削除できます。削除後は元に戻せません。対象は、この端末・ブラウザプロファイル・テストサイトのオリジン内の選択した履歴だけです。削除操作をサーバーに送信することはありません。終了未確定の履歴は最終保存または起動時の復元で確定してから削除できます。Web Locks非対応の場合や、保存・再試行待ちなどでロックを取得できない間は削除できません。表示後に内容が変わった場合は、更新して再確認してください。
 
