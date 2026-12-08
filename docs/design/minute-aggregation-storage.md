@@ -122,6 +122,16 @@ Gの初期値1000 msは、目標間隔の8倍で、これらの低速端末のP9
 
 QRとCSVは同じ読取り専用の集約結果を使う。出力には形式版、sessionId、revision、粒度、ゾーン、開始・終了（不明ならnull）、checkpointAt、状態・理由、セッション合計、時差またはUTC付きの区間別人数・計測時間・観測時間を含める。CSVは区間1行でヘッダー項目を列として共有する。合計はセッション単位の値と明記して区間値との二重加算を避ける。受信側はsessionIdをセッションの一意キーとし、同じIDの別粒度・再読取りを合計に追加しない。異なる版を受けた場合も自動加算せず置換の要否を確認する。中断は中断のまま渡す。QRの符号化・読取り・容量超過時の選択肢は次段階とする。
 
+### Phase D-1 の再集約 API
+
+`aggregateMeasurementIntervals(detail, intervalMinutes)` は、`getSession()` が返す `MeasurementHistoryDetail` と粒度（1・5・15・60分）を受け取る純粋関数。返り値の `MeasurementIntervalAggregation` は、sessionId、revision、intervalMinutes、保存時のtimeZone、startedAt、endedAt、checkpointAt、status、endReason、totalIn、totalOutと、UTC順の `intervals` を持つ。時刻の数値はUTC epochミリ秒。返り値・配列・各区間は読取り専用で、集計に伴うDBアクセスはない。
+
+- 区間キーは現地の名目開始ラベル `localStart`（例 `2026-06-01T21:00`）と `utcOffset`（例 `+09:00`）の組。各分行の先頭を保存時のゾーンで変換して決める。実測範囲は `[startUtcMs, endUtcMs)` に記録する。21:03:30.125からの計測も5分粒度なら21:00枠に入り、最初の実測時刻は21:03:30.125に対応するUTC値となる。
+- UTCオフセットの異なる分行は別区間にする。原本の1分より細かい境界は復元できない。分の途中でオフセットが変わる場合も分行全体をその先頭のキーに割り当て、人数・観測時間を推定配分しない。過去の秒単位のオフセットは秒まで保持する。
+- 全粒度でIN・OUTの各総和はセッション合計に、measuredMs・observedMsの各総和は分行の各総和に一致する。各区間のmeasuredMsは実測範囲の長さに等しく、observedMsは0以上measuredMs以下。欠落・重複・順序逆転、人数や時間の不整合、人数の安全整数超過はエラーにする。
+- completedとinterruptedを受け付ける。unexpected-closeではendedAtをnullに保ち、最後に保存されたcheckpointAtまでを集約する。長さ0・人数0の確定セッションは空配列を返す。runningはエラーにする。
+- Unit Testは追加49件、既存568件と合わせて617件が成功。全粒度での合計一致、入力の不変性、日付越え、夏時間の飛び・重複、30分・45分オフセット、枠の途中と分の途中のオフセット変更を固定UTC日時で検証した。
+
 ## I. 段階的な実装計画
 
 以下の新規パスは実装時の候補。各段階で既存Unit Testを回帰確認する。
