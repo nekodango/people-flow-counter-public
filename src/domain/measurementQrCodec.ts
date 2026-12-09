@@ -15,7 +15,7 @@ const headerChars = 80
 const chunkBytes = Math.floor(((maxFrameChars - headerChars) * 2) / 3)
 const maxFrames = 9999
 // A batch can contain two complete passes over the largest transfer.
-const maxScans = 2 * maxFrames
+export const maxQrScans = 2 * maxFrames
 const inflateInputBytes = 1024
 const frameHeader = /^PFC1:([0-9A-F]{64}):(\d{4}):(\d{4}):/
 
@@ -46,6 +46,18 @@ export async function encodeMeasurementQr(
   )
 }
 
+export function parseMeasurementQrFrame(frame: string) {
+  if (typeof frame !== 'string' || frame.length <= headerChars || frame.length > maxFrameChars)
+    throw new Error('Invalid QR frame length')
+  const match = frameHeader.exec(frame)
+  if (!match) throw new Error('Invalid QR frame header or unsupported version')
+  const index = Number(match[2])
+  const total = Number(match[3])
+  if (index < 1 || index > total || (index < total && frame.length !== maxFrameChars))
+    throw new Error('Invalid QR frame index or chunk length')
+  return { digest: match[1]!, index, total, chunk: decodeBase45(frame.slice(headerChars)) }
+}
+
 function collectFrames(frames: Iterable<string>) {
   const chunks = new Map<number, Uint8Array<ArrayBuffer>>()
   let digest: string | undefined
@@ -53,20 +65,13 @@ function collectFrames(frames: Iterable<string>) {
   let byteLength = 0
   let scans = 0
   for (const frame of frames) {
-    if (++scans > maxScans) throw new RangeError('Too many QR frame scans')
-    if (typeof frame !== 'string' || frame.length <= headerChars || frame.length > maxFrameChars)
-      throw new Error('Invalid QR frame length')
-    const match = frameHeader.exec(frame)
-    if (!match) throw new Error('Invalid QR frame header or unsupported version')
-    const index = Number(match[2])
-    const total = Number(match[3])
-    if (index < 1 || index > total || (index < total && frame.length !== maxFrameChars))
-      throw new Error('Invalid QR frame index or chunk length')
-    if (digest !== undefined && (digest !== match[1] || count !== total))
+    if (++scans > maxQrScans) throw new RangeError('Too many QR frame scans')
+    const parsed = parseMeasurementQrFrame(frame)
+    const { index, total, chunk } = parsed
+    if (digest !== undefined && (digest !== parsed.digest || count !== total))
       throw new Error('Mismatched QR transfer')
-    digest = match[1]!
+    digest = parsed.digest
     count = total
-    const chunk = decodeBase45(frame.slice(headerChars))
     const previous = chunks.get(index)
     if (previous) {
       if (chunk.length !== previous.length || chunk.some((b, i) => b !== previous[i]))

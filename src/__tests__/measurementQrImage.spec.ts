@@ -3,7 +3,7 @@ import jsQR from 'jsqr'
 import { describe, expect, it } from 'vitest'
 import { encodeMeasurementQr } from '@/domain/measurementQrCodec'
 import { drawMeasurementQr } from '@/presentation/measurementQrImage'
-import { qrHistory } from './measurementQrFixture'
+import { qrHistory } from '@/presentation/measurementQrFixture'
 
 // Capture the renderer's actual fillRect operations in a scaled RGBA bitmap for jsQR.
 function render(frame: string) {

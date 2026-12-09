@@ -7,7 +7,22 @@ import {
 } from '@/presentation/measurementResultPresentation'
 import type { StoredSessionV1 } from '@/types/measurementHistory'
 
-const props = defineProps<{ session: StoredSessionV1; detailed?: boolean }>()
+const props = defineProps<{
+  session: Pick<
+    StoredSessionV1,
+    | 'sessionId'
+    | 'timeZone'
+    | 'startedAt'
+    | 'endedAt'
+    | 'checkpointAt'
+    | 'status'
+    | 'endReason'
+    | 'totalIn'
+    | 'totalOut'
+  > &
+    Partial<Pick<StoredSessionV1, 'sourceKind'>>
+  detailed?: boolean
+}>()
 const { t, d } = useI18n({ useScope: 'global' })
 
 // Each persisted direction is a safe integer, but their sum may exceed that range.
@@ -55,7 +70,7 @@ function reason(value: StoredSessionV1['endReason']) {
       <dt>{{ t('measurement.result.endReason') }}</dt>
       <dd>{{ reason(session.endReason) }}</dd>
     </div>
-    <div>
+    <div v-if="session.sourceKind">
       <dt>{{ t('measurement.result.source') }}</dt>
       <dd>{{ t(MEASUREMENT_SOURCE_KIND_TRANSLATION_KEYS[session.sourceKind]) }}</dd>
     </div>

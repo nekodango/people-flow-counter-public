@@ -7,7 +7,7 @@ import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggre
 import { decodeMeasurementQr, encodeMeasurementQr } from '@/domain/measurementQrCodec'
 import { packMeasurementQr, unpackMeasurementQr } from '@/domain/measurementQrPayload'
 import type { MeasurementIntervalMinutes } from '@/types/measurementIntervalAggregation'
-import { qrHistory } from './measurementQrFixture'
+import { qrHistory } from '@/presentation/measurementQrFixture'
 
 // Construct v1 wire data independently of the production packer, including a
 // matching digest so negative cases reach the gzip, UTF-8 and payload validators.
