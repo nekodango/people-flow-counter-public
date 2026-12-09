@@ -27,7 +27,7 @@
     "@tensorflow/tfjs-converter": "4.22.0",
     "@tensorflow/tfjs-core": "4.22.0",
     "vue": "^3.5.40",
-    "vue-i18n": "^11.4.10"
+    "vue-i18n": "^11.4.27"
   },
   "devDependencies": {
     "@tsconfig/node24": "^24.0.4",
