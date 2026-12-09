@@ -11,7 +11,7 @@ People Flow Counterの独自部分は Copyright 2026 nekodango、MIT Licenseで�
 | ソフトウェアと版 | SPDX | 帰属と本番での使われ方 |
 |---|---|---|
 | [Vue 3.5.41](https://github.com/vuejs/core) | MIT | Yuxi (Evan) You、Vue contributors。直接依存の `vue` は入口。チャンクに残るのは同版の `@vue/reactivity`、`@vue/runtime-core`、`@vue/runtime-dom`、`@vue/shared`。npmのLICENSEと生成済みモジュールの表示を同梱 |
-| [Vue I18n 11.4.10](https://github.com/intlify/vue-i18n) | MIT | kazuya kawaguchi。2020年のLICENSEと2026年のモジュール表示を保持。`vue-i18n`、`@intlify/core-base`、`@intlify/message-compiler`、`@intlify/shared` は同版。`shared` が記載するVue由来のユーティリティとJason Millerのmittにもクレジットを付与。[mitt](https://github.com/developit/mitt) |
+| [Vue I18n 11.4.27](https://github.com/intlify/vue-i18n) | MIT | kazuya kawaguchi。2020年のLICENSEと2026年のモジュール表示を保持。`vue-i18n`、`@intlify/core-base`、`@intlify/message-compiler`、`@intlify/shared` は同版。`shared` が記載するVue由来のユーティリティとJason Millerのmittにもクレジットを付与。[mitt](https://github.com/developit/mitt) |
 | [TensorFlow.js 4.22.0](https://github.com/tensorflow/tfjs/tree/tfjs-v4.22.0) | Apache-2.0 | Google LLC。WebGL内の一部にGoogle Inc.表記あり。`@tensorflow/tfjs-core`、`@tensorflow/tfjs-converter`、`@tensorflow/tfjs-backend-webgl` に加え、WebGL側が使用する `@tensorflow/tfjs-backend-cpu` のコードも配信。パッケージごとに配信モジュールの著作権表示を採録。[リリース原文](https://github.com/tensorflow/tfjs/blob/tfjs-v4.22.0/LICENSE) |
 | [TensorFlow.js Models pose-detection 2.1.3](https://github.com/tensorflow/tfjs-models/tree/pose-detection-v2.1.3/pose-detection) | Apache-2.0 | Google LLC。MoveNetのローダー、推論処理、追跡・フィルターのJavaScriptを配信。モデル重みは別配信。[リリース原文](https://github.com/tensorflow/tfjs-models/blob/pose-detection-v2.1.3/LICENSE) |
 | [long.js 4.0.0](https://github.com/dcodeIO/long.js) | Apache-2.0 | npmの著者表示はDaniel Wirtz。READMEはGoogle Closure Library由来と明記。インストール済みの `long/LICENSE` に個別の権利者名は記されていない |
@@ -31,17 +31,21 @@ TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICEN
 
 現行版ではモデル名・提供元・版・ライセンス・モデルカードを明示し、配布する推論コードのライセンス全文を添付します。モデルの取得には外部配信サービスの条件も関わります。将来、重みをGit、Vercel、オフラインパック等から再配布するときは、取得した正確な版と来歴を記録し、その配布物に含まれるライセンス、著作権表示、適用されるNOTICEを確認して同梱します。変更したファイルには変更表示を付け、モデルカードと用途説明も配布先で読めるようにします。[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
+## 計測履歴のQR表示（autosave-test）
+
+QR画像の生成には、MITの `qrcode-generator@2.0.4`（Kazuhiko Arase）を使用します。英数字モード、誤り訂正M、最小Versionの自動選択を指定でき、実行時の追加依存はありません。アプリに同梱して端末内で描画します。QR Codeは株式会社デンソーウェーブの登録商標です。テストではApache-2.0の `jsqr@1.4.0` で生成画像を読み戻します。[生成ライブラリ](https://github.com/kazuhikoarase/qrcode-generator) · [テスト用デコーダー](https://github.com/cozmo/jsQR)
+
 ## 間接依存・開発環境
 
-全465ロックパス（実パッケージ名と版の組合せ444件）を台帳に収録しました。ローカルで423件が導入済み、42件は他プラットフォーム向けの任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
+初回調査の465ロックパス（実パッケージ名と版の組合せ444件）に、QR表示・検証用の2件を追記しました。初回調査時はローカルで423件が導入済み、42件は他プラットフォーム向けの任意依存でした。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
 
 | 台帳の配布区分 | ロックパス数 | 配布時の扱い |
 |---|---:|---|
 | `chunk` | 15 | 実際の本番チャンクにモジュールIDあり。配布用全文とビルド時の自動一覧で確認 |
 | `entry` | 1 | Vueの直接の入口。残る4個の実装パッケージとともに表示 |
 | `helper` | 3 | 生成ヘルパーの出所。各ツールの実行環境は配布しない |
-| `non-shipped` | 47 | 通常依存・peerのうち当該パッケージのモジュールがチャンクにないもの。例はMediaPipe Pose、WebGPU・WASMバックエンド、型定義、コンパイラー。アプリに同梱する場合は再調査 |
-| `dev` | 357 | ローカルの開発・テスト・ビルド依存。ツール自体を再配布する場合は当該パッケージと内包物の条件を確認 |
+| `non-shipped` | 48 | 通常依存・peerのうち当該パッケージのモジュールがチャンクにないもの。例はMediaPipe Pose、WebGPU・WASMバックエンド、型定義、コンパイラー。アプリに同梱する場合は再調査 |
+| `dev` | 358 | ローカルの開発・テスト・ビルド依存。ツール自体を再配布する場合は当該パッケージと内包物の条件を確認 |
 | `optional-absent` | 42 | 未導入のネイティブ依存。SPDXはロックから、ライセンス参照は同じツールのもの。個別アーカイブの著作権・NOTICEは未確認 |
 
 台帳内の単純なファイル名は当該 `lock_path` からの相対パスです。`family:` は同系列ツールの参照、`upstream reference` は上流の補助資料です。権利者の記載が見つからない箇所では、著者表示を別記しました。追加表示の欄は確認したファイル・既知の組込みに基づき、ファイル内の個別の表示も有効です。開発環境や `node_modules` 一式を配布するときはこのBeta向けの添付文書だけを流用せず、各原文を保ってください。

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import MeasurementHistory from '@/components/MeasurementHistory.vue'
 import * as aggregation from '@/domain/measurementIntervalAggregation'
+import * as codec from '@/domain/measurementQrCodec'
+import * as image from '@/presentation/measurementQrImage'
 import * as history from '@/storage/measurementHistory'
 import type { HistorySessionV1 } from '@/types/measurementHistory'
 import { createTestI18n } from './testI18n'
@@ -48,14 +50,32 @@ let db: IDBDatabase
 
 enableAutoUnmount(afterEach)
 beforeEach(async () => {
+  // jsdom has the dialog element but does not implement the native modal API.
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false
+      },
+    },
+  })
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.stubGlobal('IDBKeyRange', IDBKeyRange)
   db = await history.openMeasurementHistory()
 })
 afterEach(() => {
   db.close()
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   document.body.replaceChildren()
 })
 
@@ -251,6 +271,7 @@ describe('measurement history viewer', () => {
     const { wrapper } = viewer()
     await openList(wrapper)
     await openDetail(wrapper)
+    expect(wrapper.find('.qr-export').exists()).toBe(false)
     expect(wrapper.find('.delete-button').exists()).toBe(false)
     expect(wrapper.text()).toContain('reload the test page')
     expect(wrapper.text()).toContain('You can change the aggregation interval once')
@@ -678,19 +699,6 @@ describe('selectable history intervals', () => {
 })
 
 describe('deleting a displayed measurement', () => {
-  beforeEach(() => {
-    // jsdom has the dialog element but does not implement the native modal API.
-    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true
-      },
-    })
-  })
-  afterEach(() => {
-    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
-  })
-
   async function detail() {
     const locks = stubMeasurementLocks()
     await history.createSession(db, completed, rows)
@@ -821,5 +829,113 @@ describe('deleting a displayed measurement', () => {
     expect(wrapper.get('.delete-button').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('try again after saving')
     expect(locks.request).not.toHaveBeenCalled()
+  })
+})
+
+describe('QR export from saved history', () => {
+  beforeEach(() => {
+    vi.stubEnv('MODE', 'autosave-test')
+    vi.stubEnv('VITE_MEASUREMENT_AUTOSAVE', 'true')
+  })
+
+  it('opens on demand, pages manually, localizes and leaves the database untouched', async () => {
+    await history.createSession(
+      db,
+      { ...running, status: 'interrupted', endReason: 'unexpected-close' },
+      rows,
+    )
+    const { wrapper, locale } = viewer()
+    const encode = vi
+      .spyOn(codec, 'encodeMeasurementQr')
+      .mockResolvedValueOnce(['ONE ', ' TWO'])
+      .mockResolvedValueOnce(['SINGLE'])
+    const draw = vi.spyOn(image, 'drawMeasurementQr').mockReturnValue(29)
+    await openList(wrapper)
+    await openDetail(wrapper)
+    await wrapper.get('select').setValue('15')
+    await vi.waitFor(() => expect(wrapper.find('.qr-export').exists()).toBe(true))
+    const transactions = vi.spyOn(FakeDatabase.prototype, 'transaction')
+    const action = wrapper.get('.qr-export > button')
+    expect(encode).not.toHaveBeenCalled()
+    await action.trigger('click')
+    const dialog = wrapper.get('.qr-export dialog')
+    expect(encode).toHaveBeenCalledWith(expect.objectContaining({ minutes: rows }), 15)
+    expect(dialog.text()).toContain('Total QR codes: 2')
+    const [prev, next] = dialog.findAll('.qr-actions:last-child button')
+    expect(prev!.attributes('disabled')).toBeDefined()
+    expect(draw.mock.lastCall?.[1]).toBe('ONE ')
+    await next!.trigger('click')
+    expect(next!.attributes('disabled')).toBeDefined()
+    expect(dialog.get('canvas').attributes('aria-label')).toContain('2 / 2')
+    expect(draw.mock.lastCall?.[1]).toBe(' TWO')
+    locale.value = 'ja'
+    await nextTick()
+    expect(dialog.text()).toContain('全2枚')
+    expect(prev!.text()).toBe('前へ')
+    await prev!.trigger('click')
+    expect(draw.mock.lastCall?.[1]).toBe('ONE ')
+    await dialog.get('header button').trigger('click')
+    expect(document.activeElement).toBe(action.element)
+    await action.trigger('click')
+    expect(prev!.attributes('disabled')).toBeDefined()
+    expect(next!.attributes('disabled')).toBeDefined()
+    expect(dialog.get('canvas').attributes('aria-label')).toContain('1 / 1')
+    expect(transactions).not.toHaveBeenCalled()
+  })
+
+  it('discards pending generations on close, interval change and history navigation', async () => {
+    await history.createSession(db, completed, rows)
+    const { wrapper } = viewer()
+    const encode = vi.spyOn(codec, 'encodeMeasurementQr')
+    const draw = vi.spyOn(image, 'drawMeasurementQr').mockReturnValue(29)
+    await openList(wrapper)
+    await openDetail(wrapper)
+    for (const change of ['close', 'interval', 'list']) {
+      let resolve!: (frames: readonly string[]) => void
+      encode.mockReturnValueOnce(
+        new Promise((done) => {
+          resolve = done
+        }),
+      )
+      await vi.waitFor(() => expect(wrapper.find('.qr-export').exists()).toBe(true))
+      await wrapper.get('.qr-export > button').trigger('click')
+      expect(wrapper.get('.qr-export dialog').text()).toContain('Generating QR codes…')
+      if (change === 'close') await wrapper.get('.qr-export dialog').trigger('cancel')
+      if (change === 'interval') await wrapper.get('select').setValue('60')
+      if (change === 'list') await wrapper.get('.history-actions button').trigger('click')
+      if (change === 'close') {
+        encode.mockResolvedValueOnce(['LATEST'])
+        await wrapper.get('.qr-export > button').trigger('click')
+      }
+      resolve(['STALE'])
+      await nextTick()
+      expect(draw.mock.calls.map(([, frame]) => frame)).toEqual(['LATEST'])
+      if (change === 'close') await wrapper.get('.qr-export dialog').trigger('cancel')
+      expect(wrapper.find('.qr-export dialog[open]').exists()).toBe(false)
+    }
+  })
+
+  it('announces encoding failures and excludes running sessions', async () => {
+    await history.createSession(db, completed, rows)
+    const { wrapper } = viewer()
+    vi.spyOn(codec, 'encodeMeasurementQr').mockRejectedValue(new Error('encoding failed'))
+    await openList(wrapper)
+    await openDetail(wrapper)
+    await vi.waitFor(() => expect(wrapper.find('.qr-export').exists()).toBe(true))
+    await wrapper.get('.qr-export > button').trigger('click')
+    expect(wrapper.get('dialog [role=alert]').text()).toContain('Could not generate')
+    await wrapper.get('.qr-export dialog').trigger('cancel')
+    await history.createSession(db, {
+      ...running,
+      sessionId: 'live',
+      startedAt: minute + 240_000,
+      checkpointAt: minute + 240_000,
+      totalIn: 0,
+      totalOut: 0,
+    })
+    await wrapper.get('.history-actions button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.history-list').exists()).toBe(true))
+    await openDetail(wrapper)
+    expect(wrapper.find('.qr-export').exists()).toBe(false)
   })
 })

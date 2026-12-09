@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  useTemplateRef,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import MeasurementHistorySummary from '@/components/MeasurementHistorySummary.vue'
 import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggregation'
@@ -12,6 +20,11 @@ import {
   openMeasurementHistory,
 } from '@/storage/measurementHistory'
 import type { MeasurementHistoryDetail, StoredSessionV1 } from '@/types/measurementHistory'
+
+const MeasurementQrExport =
+  import.meta.env.MODE === 'autosave-test' && import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
+    ? defineAsyncComponent(() => import('@/components/MeasurementQrExport.vue'))
+    : null
 
 type View =
   | { kind: 'closed' | 'loading' | 'error' | 'missing' }
@@ -272,6 +285,12 @@ onBeforeUnmount(() => {
             </option>
           </select>
         </label>
+        <MeasurementQrExport
+          v-if="MeasurementQrExport && view.detail.session.status !== 'running'"
+          :key="intervalMinutes"
+          :detail="view.detail"
+          :interval-minutes="intervalMinutes"
+        />
         <div v-if="rows.length > pageSize" class="history-actions minute-pages">
           <button type="button" :disabled="page === 0" @click="page--">
             {{ t('history.previous') }}
