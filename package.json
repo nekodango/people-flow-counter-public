@@ -26,6 +26,7 @@
     "@tensorflow/tfjs-backend-webgl": "4.22.0",
     "@tensorflow/tfjs-converter": "4.22.0",
     "@tensorflow/tfjs-core": "4.22.0",
+    "qrcode-generator": "2.0.4",
     "vue": "^3.5.40",
     "vue-i18n": "^11.4.27"
   },
@@ -45,6 +46,7 @@
     "fake-indexeddb": "^6.2.9",
     "jiti": "^2.7.0",
     "jsdom": "^29.1.1",
+    "jsqr": "1.4.0",
     "npm-run-all2": "^9.0.2",
     "oxlint": "^1.79.0",
     "prettier": "3.9.5",
