@@ -70,3 +70,35 @@ PR #10のGitHub ActionsではVerifyが成功し、単体テストは31ファイ�
 - IndexedDBの保存データは、端末・ブラウザプロファイル・オリジンごとに独立する。再読み込みや再起動後の履歴を再検証する際は、計測時と同じ端末・プロファイル・オリジンで開く。
 - QRコードによる結果回収と、集計結果の出力粒度の変更は未実装である。
 - セキュリティ監査と、自動保存・履歴管理機能の一般公開に向けた確認は別途必要である。
+
+## 2026年12月9日 staging環境 実機検証
+
+2026年12月9日に利用者がMac ChromeとiPhone Safariの実機で検証し、以下の結果を報告した。12月8日までの20項目とは別の実施記録である。
+
+- staging（計測履歴の自動保存ON）：<https://people-flow-counter-public-git-staging-nekodango.vercel.app/>
+- Production（計測履歴の自動保存OFF）：<https://people-flow-counter-public.vercel.app/>
+- 両端末ともOS・ブラウザの詳細バージョンは未記録。
+
+### Mac Chrome
+
+| ID | 操作と確認結果 | 判定 |
+| --- | --- | --- |
+| SM-01 | stagingのURLにアクセスできた。 | PASS |
+| SM-02 | 計測履歴の画面を表示できた。 | PASS |
+| SM-03 | カメラを起動し、IN・OUTをカウントできた。 | PASS |
+| SM-04 | 計測終了後、計測履歴が自動保存された。 | PASS |
+| SM-05 | ページを再読み込みしても、保存した履歴が残った。 | PASS |
+| SM-06 | Productionでは計測履歴の自動保存がOFFのままであることを確認した。 | PASS |
+
+### iPhone Safari
+
+| ID | 操作と確認結果 | 判定 |
+| --- | --- | --- |
+| SI-01 | stagingのURLにアクセスできた。 | PASS |
+| SI-02 | カメラを起動し、IN・OUTをカウントできた。 | PASS |
+| SI-03 | 計測終了後、計測履歴が自動保存された。 | PASS |
+| SI-04 | ページを再読み込みしても、保存した履歴が残った。 | PASS |
+| SI-05 | 計測中にホーム画面へ移動し、Safariに戻ると、計測の終了処理が正常に完了し、履歴が保存された。 | PASS |
+| SI-06 | Productionでは計測履歴の自動保存がOFFのままであることを確認した。 | PASS |
+
+今回の検証ではMac Chromeの6項目、iPhone Safariの6項目の合計12項目がすべてPASSだった。長時間の連続稼働試験と他の端末・ブラウザでの互換性試験は実施していない。
