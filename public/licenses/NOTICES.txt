@@ -42,7 +42,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-Vue I18n / Intlify 11.4.10
+Vue I18n / Intlify 11.4.27
 ==========================
 
 vue-i18n, @intlify/core-base, @intlify/message-compiler, @intlify/shared

@@ -11,7 +11,7 @@ People Flow Counterの独自部分は Copyright 2026 nekodango、MIT Licenseで�
 | ソフトウェアと版 | SPDX | 帰属と本番での使われ方 |
 |---|---|---|
 | [Vue 3.5.41](https://github.com/vuejs/core) | MIT | Yuxi (Evan) You、Vue contributors。直接依存の `vue` は入口。チャンクに残るのは同版の `@vue/reactivity`、`@vue/runtime-core`、`@vue/runtime-dom`、`@vue/shared`。npmのLICENSEと生成済みモジュールの表示を同梱 |
-| [Vue I18n 11.4.10](https://github.com/intlify/vue-i18n) | MIT | kazuya kawaguchi。2020年のLICENSEと2026年のモジュール表示を保持。`vue-i18n`、`@intlify/core-base`、`@intlify/message-compiler`、`@intlify/shared` は同版。`shared` が記載するVue由来のユーティリティとJason Millerのmittにもクレジットを付与。[mitt](https://github.com/developit/mitt) |
+| [Vue I18n 11.4.27](https://github.com/intlify/vue-i18n) | MIT | kazuya kawaguchi。2020年のLICENSEと2026年のモジュール表示を保持。`vue-i18n`、`@intlify/core-base`、`@intlify/message-compiler`、`@intlify/shared` は同版。`shared` が記載するVue由来のユーティリティとJason Millerのmittにもクレジットを付与。[mitt](https://github.com/developit/mitt) |
 | [TensorFlow.js 4.22.0](https://github.com/tensorflow/tfjs/tree/tfjs-v4.22.0) | Apache-2.0 | Google LLC。WebGL内の一部にGoogle Inc.表記あり。`@tensorflow/tfjs-core`、`@tensorflow/tfjs-converter`、`@tensorflow/tfjs-backend-webgl` に加え、WebGL側が使用する `@tensorflow/tfjs-backend-cpu` のコードも配信。パッケージごとに配信モジュールの著作権表示を採録。[リリース原文](https://github.com/tensorflow/tfjs/blob/tfjs-v4.22.0/LICENSE) |
 | [TensorFlow.js Models pose-detection 2.1.3](https://github.com/tensorflow/tfjs-models/tree/pose-detection-v2.1.3/pose-detection) | Apache-2.0 | Google LLC。MoveNetのローダー、推論処理、追跡・フィルターのJavaScriptを配信。モデル重みは別配信。[リリース原文](https://github.com/tensorflow/tfjs-models/blob/pose-detection-v2.1.3/LICENSE) |
 | [long.js 4.0.0](https://github.com/dcodeIO/long.js) | Apache-2.0 | npmの著者表示はDaniel Wirtz。READMEはGoogle Closure Library由来と明記。インストール済みの `long/LICENSE` に個別の権利者名は記されていない |
