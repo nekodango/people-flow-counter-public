@@ -7,6 +7,7 @@ import type { MeasurementHistoryDetail } from '@/types/measurementHistory'
 import type { MeasurementIntervalMinutes } from '@/types/measurementIntervalAggregation'
 
 const props = defineProps<{
+  synthetic?: boolean
   detail: MeasurementHistoryDetail
   intervalMinutes: MeasurementIntervalMinutes
 }>()
@@ -16,6 +17,7 @@ const { t: qr } = useI18n({
   messages: {
     ja: {
       action: 'QRコードで結果を表示',
+      sample: '合成データ',
       title: '計測結果のQRコード',
       privacy: '画面を見られる第三者が、QRコードから計測データを読み取れる場合があります。',
       loading: 'QRコードを生成中…',
@@ -30,6 +32,7 @@ const { t: qr } = useI18n({
     },
     en: {
       action: 'Show results as QR codes',
+      sample: 'Synthetic data',
       title: 'Measurement QR codes',
       privacy: 'Anyone who can see this screen may be able to scan the measurement data.',
       loading: 'Generating QR codes…',
@@ -101,11 +104,12 @@ onBeforeUnmount(() => {
   <div class="qr-export">
     <button ref="action" type="button" @click="open">{{ qr('action') }}</button>
     <p v-if="failed && !dialog?.open" role="alert">{{ qr('error') }}</p>
-    <dialog ref="dialog" :class="{ enlarged }" aria-labelledby="qr-title" @cancel.prevent="close">
+    <dialog ref="dialog" :class="{ enlarged }" :aria-label="qr('title')" @cancel.prevent="close">
       <header>
-        <h3 id="qr-title">{{ qr('title') }}</h3>
+        <h3>{{ qr('title') }}</h3>
         <button type="button" autofocus @click="close">{{ qr('close') }}</button>
       </header>
+      <p v-if="synthetic">{{ qr('sample') }}</p>
       <p>{{ qr('privacy') }}</p>
       <p>
         {{ t('measurement.result.startedAt') }} ·

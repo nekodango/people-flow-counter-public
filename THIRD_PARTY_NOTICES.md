@@ -31,9 +31,9 @@ TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICEN
 
 現行版ではモデル名・提供元・版・ライセンス・モデルカードを明示し、配布する推論コードのライセンス全文を添付します。モデルの取得には外部配信サービスの条件も関わります。将来、重みをGit、Vercel、オフラインパック等から再配布するときは、取得した正確な版と来歴を記録し、その配布物に含まれるライセンス、著作権表示、適用されるNOTICEを確認して同梱します。変更したファイルには変更表示を付け、モデルカードと用途説明も配布先で読めるようにします。[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
-## 計測履歴のQR表示（autosave-test）
+## 計測結果のQR表示・読取（autosave-test）
 
-QR画像の生成には、MITの `qrcode-generator@2.0.4`（Kazuhiko Arase）を使用します。英数字モード、誤り訂正M、最小Versionの自動選択を指定でき、実行時の追加依存はありません。アプリに同梱して端末内で描画します。QR Codeは株式会社デンソーウェーブの登録商標です。テストではApache-2.0の `jsqr@1.4.0` で生成画像を読み戻します。[生成ライブラリ](https://github.com/kazuhikoarase/qrcode-generator) · [テスト用デコーダー](https://github.com/cozmo/jsQR)
+QR画像の生成には、MITの `qrcode-generator@2.0.4`（Kazuhiko Arase）を使用します。英数字モード、誤り訂正M、最小Versionの自動選択を指定でき、実行時の追加依存はありません。アプリに同梱して端末内で描画します。QR Codeは株式会社デンソーウェーブの登録商標です。読取開始時にApache-2.0の `jsqr@1.4.0` を読み込み、端末内で映像を解析します。生成画像のテストにも使用します。[生成ライブラリ](https://github.com/kazuhikoarase/qrcode-generator) · [読取ライブラリ](https://github.com/cozmo/jsQR)
 
 ## 間接依存・開発環境
 

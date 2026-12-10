@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import privacyNotice from '../PRIVACY.md'
@@ -30,6 +30,11 @@ import type { MeasurementEndReason } from '@/types/measurement'
 import type { VideoSource } from '@/types/videoSource'
 
 const { t, locale } = useI18n({ useScope: 'global' })
+const MeasurementQrTools =
+  import.meta.env.MODE === 'autosave-test' && import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
+    ? defineAsyncComponent(() => import('@/components/MeasurementQrTools.vue'))
+    : null
+const qrCameraInUse = ref(false)
 const privacyLanguages = computed(() =>
   locale.value === 'ja' ? (['ja', 'en'] as const) : (['en', 'ja'] as const),
 )
@@ -288,6 +293,7 @@ const hasValidConfirmedLine = computed(() => {
 const canStartMeasurement = computed(
   () =>
     !deletingHistory.value &&
+    !qrCameraInUse.value &&
     measurementSessionState.value.status === 'idle' &&
     isActive.value &&
     !isBusy.value &&
@@ -518,6 +524,7 @@ function handleVideoChange(video: HTMLVideoElement | null): void {
 }
 
 function handleStartCamera(): void {
+  if (qrCameraInUse.value) return
   cameraSettingsOpen.value = true
   void startCamera()
 }
@@ -624,7 +631,7 @@ onBeforeUnmount(() => {
                   v-if="status !== 'switching'"
                   type="button"
                   class="camera-start-button"
-                  :disabled="isBusy || isActive"
+                  :disabled="isBusy || isActive || qrCameraInUse"
                   @click="handleStartCamera"
                 >
                   {{ t('camera.start') }}
@@ -900,6 +907,11 @@ onBeforeUnmount(() => {
       </details>
     </section>
 
+    <MeasurementQrTools
+      v-if="MeasurementQrTools"
+      :blocked="isMeasurementRunning || isBusy || isActive"
+      @camera-use="qrCameraInUse = $event"
+    />
     <MeasurementHistory
       v-if="historyEnabled"
       :deletion-blocked="historyDeletionBlocked"
