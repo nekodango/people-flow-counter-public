@@ -36,6 +36,9 @@ def check_bundle(directory, enabled):
     names = {p["name"] for p in packages}
     assert ("jsqr" in names) == enabled
     assert ("qrcode-generator" in names) == enabled
+    scripts = [f.read_text() for f in (directory / "assets").glob("*.js")]
+    for marker in ("Run QR scan diagnostics", "QR diagnostic frame unavailable"):
+        assert any(marker in script for script in scripts) == enabled, marker
     assert bool(list((directory / "assets").glob("*QrReceive*.js"))) == enabled
 
 
@@ -97,18 +100,20 @@ def receive(browser, url, images):
         if (constraints.audio || constraints.video.facingMode.ideal !== 'environment')
           throw new Error('unexpected constraints');
         const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 630;
+        canvas.width = window.denseFrame ? 1920 : 630;
+        canvas.height = window.denseFrame ? 1080 : 630;
         const context = canvas.getContext('2d');
         context.imageSmoothingEnabled = false;
         context.fillStyle = 'white';
-        context.fillRect(0, 0, 630, 630);
+        context.fillRect(0, 0, canvas.width, canvas.height);
         let symbol;
         function draw() {
-          context.fillRect(0, 0, 630, 630);
+          context.fillRect(0, 0, canvas.width, canvas.height);
           if (symbol) {
-            const size = Math.floor(600 / symbol.width) * symbol.width;
-            const margin = Math.floor((630 - size) / 2);
-            context.drawImage(symbol, margin, margin, size, size);
+            const size = (window.denseFrame ? 2 : Math.floor(600 / symbol.width)) * symbol.width;
+            const x = Math.floor((canvas.width - size) / 2);
+            const y = Math.floor((canvas.height - size) / 2);
+            context.drawImage(symbol, x, y, size, size);
           }
         }
         window.showFrame = async url => {
@@ -156,13 +161,26 @@ def receive(browser, url, images):
     page.on("request", lambda req: requests.append(req.url) if req.url.startswith("http") else None)
     page.evaluate("image => window.showFrame(image)", images[2])
     expect(page.get_by_text("受信済み 1 / 3 枚")).to_be_visible()
+    report = page.get_by_role("region", name="QR読取診断の結果")
+    expect(report).to_have_count(0)
+    button(page, "QR読取診断").click()
+    expect(report.get_by_role("listitem")).to_have_count(3)
+    for row in report.get_by_role("listitem").all():
+        expect(row).to_contain_text("630 × 630")
+        expect(row).to_contain_text("PFC1 · 適合")
+    expect(report.get_by_text("元映像が小さいため拡大なし", exact=False)).to_have_count(2)
+    expect(report.get_by_text("同一サイズの結果・時間を再利用", exact=False)).to_have_count(2)
     page.get_by_text("未受信の番号").click()
     expect(page.get_by_text("1, 2", exact=True)).to_be_visible()
-    page.evaluate("""() => {
+    # Hide the page in the same task as the click, before the first diagnostic decode.
+    button(page, "QR読取診断").evaluate("""button => {
+      button.click();
       Object.defineProperty(document, 'hidden', { configurable: true, value: true });
       document.dispatchEvent(new Event('visibilitychange'));
       delete document.hidden;
     }""")
+    expect(report).to_have_count(0)
+    expect(button(page, "QR読取診断")).to_have_count(0)
     assert page.evaluate("track.readyState") == "ended"
     start.click()
     page.wait_for_function("track.readyState === 'live'")
@@ -194,6 +212,28 @@ def receive(browser, url, images):
     assert page.evaluate("window.historyCalls") == [], page.evaluate("window.historyCalls")
     button(page, "Scan QR codes").click()
     expect(page.locator(".reader")).to_contain_text("Received 0")
+    page.evaluate("window.denseFrame = true")
+    button(page, "Start camera scanner").click()
+    page.wait_for_function("track.readyState === 'live'")
+    page.evaluate("image => window.showFrame(image)", images[0])
+    # The first full-size transfer frame has only two source pixels per module.
+    # Wait for the new image to be presented by the video element.
+    page.locator(".reader video").evaluate("""v => new Promise(resolve =>
+        v.requestVideoFrameCallback(() => v.requestVideoFrameCallback(resolve)))""")
+    button(page, "Run QR scan diagnostics").click()
+    report = page.get_by_role("region", name="QR scan diagnostics results")
+    rows = report.get_by_role("listitem")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_contain_text("800 × 450")
+    expect(rows.nth(0)).to_contain_text("jsQR · No QR decoded")
+    expect(rows.nth(1)).to_contain_text("1280 × 720")
+    expect(rows.nth(2)).to_contain_text("1920 × 1080")
+    expect(rows.nth(2)).to_contain_text("PFC1 · Valid")
+    expect(page.locator(".reader")).to_contain_text("Received 0")
+    button(page, "Pause scanning").click()
+    assert page.evaluate("track.readyState") == "ended"
+    expect(report).to_be_visible()
+    assert page.evaluate("window.historyCalls") == []
     assert requests == [], requests
     ctx.close()
 

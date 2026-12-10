@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { decodeMeasurementQr } from '@/domain/measurementQrCodec'
 import { MeasurementQrCollection } from '@/domain/measurementQrCollection'
 import type { MeasurementQrTransferV1 } from '@/types/measurementQr'
+import MeasurementQrDiagnostics from './MeasurementQrDiagnostics.vue'
 import MeasurementHistorySummary from './MeasurementHistorySummary.vue'
 
 const props = defineProps<{ blocked: boolean }>()
@@ -214,6 +215,7 @@ onBeforeUnmount(() => {
       {{ qr('start') }}
     </button>
     <button v-if="count || error" type="button" @click="reset">{{ qr('reset') }}</button>
+    <MeasurementQrDiagnostics :video="video" :signal="scanning ? controller?.signal : undefined" />
     <p role="status">
       {{ qr('progress', { count, total: collection.total || '—' }) }}
       <strong v-if="result">{{ qr('complete') }}</strong
