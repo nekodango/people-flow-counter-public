@@ -1,5 +1,10 @@
 import { shallowRef } from 'vue'
-import { createSession, openMeasurementHistory, updateSession } from '@/storage/measurementHistory'
+import {
+  QrSessionConflict,
+  createSession,
+  openMeasurementHistory,
+  updateSession,
+} from '@/storage/measurementHistory'
 import type { MeasurementEndReason, MeasurementSourceKind } from '@/types/measurement'
 import type { HistorySessionV1 } from '@/types/measurementHistory'
 import type { MinuteAggregation } from '@/types/minuteAggregation'
@@ -8,6 +13,7 @@ const RETRY_DELAYS_MS = [5_000, 15_000, 30_000]
 
 export interface MeasurementSaveState {
   readonly phase: 'saving' | 'saved' | 'failed' | 'unavailable'
+  readonly reason?: 'qr-session-conflict'
   readonly savedThrough: number | null
   readonly timeZone: string
 }
@@ -111,7 +117,12 @@ export function startMeasurementAutosave(
         failures = 0
         publish(committed === latest ? 'saved' : 'saving')
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof QrSessionConflict) {
+        state.value = { ...state.value, phase: 'failed', reason: 'qr-session-conflict' }
+        dispose()
+        return
+      }
       closeConnection()
       if (disposed) return
       publish('failed')

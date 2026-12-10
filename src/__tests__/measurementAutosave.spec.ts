@@ -7,6 +7,10 @@ import { useMeasurementSession } from '@/composables/useMeasurementSession'
 import { usePeopleCounter } from '@/composables/usePeopleCounter'
 import { stubMeasurementLocks } from './testMeasurementLocks'
 import { withMeasurementHistoryLock } from '@/storage/measurementHistoryLock'
+import { migrateQrImportStorage } from '@/storage/measurementDatabase'
+import { saveQrImport, getQrImport } from '@/storage/measurementQrImport'
+import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggregation'
+import { qrHistory } from '@/presentation/measurementQrFixture'
 import * as history from '@/storage/measurementHistory'
 import type { StartMeasurementInput } from '@/types/measurement'
 import type { LineCrossingDirection, LineCrossingEvent } from '@/types/lineCrossing'
@@ -136,6 +140,59 @@ describe('opt-in measurement autosave', () => {
     expect(locks.request).not.toHaveBeenCalled()
     expect(session.resultSaveState.value).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('releases the writer lock and keeps the in-memory result after a permanent QR conflict', async () => {
+    await migrateQrImportStorage()
+    const db = await history.openMeasurementHistory()
+    const data = {
+      ...aggregateMeasurementIntervals(qrHistory(0), 1),
+      formatVersion: 1 as const,
+      sessionId: crypto.randomUUID(),
+    }
+    try {
+      await saveQrImport(db, data, startMs)
+      const create = vi.spyOn(history, 'createSession')
+      vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(data.sessionId)
+      const session = measurement()
+      const started = session.start(input)
+      expect(started.sessionId).toBe(data.sessionId)
+      await vi.waitFor(() =>
+        expect(session.runningSaveState.value?.reason).toBe('qr-session-conflict'),
+      )
+      expect(locks.held.size).toBe(0)
+      tick(60000)
+      session.recordCrossingEvents([crossing('A_TO_B')])
+      expect(session.finish('user-finish').derivedCounts.in).toBe(1)
+      tick(60000)
+      expect(create).toHaveBeenCalledOnce()
+      expect(await read(data.sessionId)).toBeNull()
+      expect((await getQrImport(db, data.sessionId))?.transfer).toStrictEqual(data)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('can finish a separate local measurement while another connection imports QR data on v2', async () => {
+    await migrateQrImportStorage()
+    const other = await history.openMeasurementHistory()
+    const transfer = {
+      ...aggregateMeasurementIntervals(qrHistory(1), 1),
+      formatVersion: 1 as const,
+    }
+    try {
+      const qr = saveQrImport(other, transfer, startMs)
+      const session = measurement()
+      const { sessionId } = session.start(input)
+      tick()
+      session.finish('user-finish')
+      await vi.waitFor(() => expect(session.resultSaveState.value?.phase).toBe('saved'))
+      expect((await qr).status).toBe('saved')
+      expect((await read(sessionId))?.session.status).toBe('completed')
+      expect((await getQrImport(other, transfer.sessionId))?.transfer).toStrictEqual(transfer)
+    } finally {
+      other.close()
+    }
   })
 
   it('queues checkpoints and finish before acquisition without opening IndexedDB', async () => {
@@ -684,6 +741,7 @@ describe('startup history recovery and autosave', () => {
     await vi.waitFor(() => expect(session.resultSaveState.value?.phase).toBe('saved'))
     expect(locks.request).toHaveBeenCalledTimes(2)
     expect(locks.held.size).toBe(0)
+    expect(await indexedDB.databases()).toEqual([{ name: 'people-flow-counter', version: 1 }])
     expect(await read(sessionId)).toMatchObject({
       session: { status: 'completed', revision: 1, totalOut: 1 },
       minutes: [

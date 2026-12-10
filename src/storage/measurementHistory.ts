@@ -12,95 +12,15 @@ import type {
 } from '@/types/measurementHistory'
 import type { MinuteRow } from '@/types/minuteAggregation'
 
-const BOTH_STORES = ['sessions', 'minutes']
+import {
+  ALL_STORES,
+  HISTORY_STORES as BOTH_STORES,
+  openMeasurementHistory,
+  transact,
+} from './measurementDatabase'
+export { openMeasurementHistory } from './measurementDatabase'
 
-export function openMeasurementHistory(): Promise<IDBDatabase>
-export function openMeasurementHistory(mode: 'existing'): Promise<IDBDatabase | null>
-export function openMeasurementHistory(mode?: 'existing'): Promise<IDBDatabase | null> {
-  return new Promise((resolve, reject) => {
-    if (!globalThis.indexedDB)
-      throw new DOMException('IndexedDB is unavailable', 'NotSupportedError')
-    const request = globalThis.indexedDB.open('people-flow-counter', 1)
-    let missing = false
-    let blocked = false
-    request.onblocked = () => {
-      blocked = true
-      reject(
-        new DOMException(
-          'Another connection is blocking the history database',
-          'InvalidStateError',
-        ),
-      )
-    }
-    request.onupgradeneeded = (event) => {
-      // A viewer may be the first client when startup recovery could not take the lock.
-      // Abort first-time creation so browsing an empty site leaves no database behind.
-      missing = mode === 'existing' && event.oldVersion === 0
-      if (blocked || missing) {
-        request.transaction!.abort()
-        return
-      }
-      const sessions = request.result.createObjectStore('sessions', { keyPath: 'sessionId' })
-      sessions.createIndex('startedAt', 'startedAt')
-      request.result.createObjectStore('minutes', { keyPath: ['sessionId', 'minuteStart'] })
-    }
-    request.onerror = () => {
-      if (missing && request.error?.name === 'AbortError') resolve(null)
-      else reject(request.error)
-    }
-    request.onsuccess = () => {
-      const db = request.result
-      db.onversionchange = () => db.close()
-      if (blocked) db.close()
-      else resolve(db)
-    }
-  })
-}
-
-type Receive = <T>(request: IDBRequest<T>, handle: (value: T) => void) => void
-
-/** Run dependent requests in the active IDB event, and publish the result only after commit. */
-function transact<T = void>(
-  db: IDBDatabase,
-  stores: string[],
-  mode: IDBTransactionMode,
-  schedule: (tx: IDBTransaction, receive: Receive, result: (value: T) => void) => void,
-): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(stores, mode)
-    let result: T
-    let failure: unknown
-    function run(action: () => void) {
-      try {
-        action()
-      } catch (error) {
-        failure = error
-        tx.abort()
-      }
-    }
-    const receive: Receive = (request, handle) => {
-      request.onsuccess = () => run(() => handle(request.result))
-    }
-    tx.onerror = (event) => {
-      const error = (event.target as IDBRequest).error
-      // Abort explicitly even if a connection-level error listener cancels the default action.
-      // Pending requests also emit AbortError after an abort has already started.
-      if (error && error.name !== 'AbortError') {
-        event.preventDefault()
-        failure = error
-        tx.abort()
-      }
-    }
-    tx.onabort = () =>
-      reject(failure ?? tx.error ?? new DOMException('History transaction aborted', 'AbortError'))
-    tx.oncomplete = () => resolve(result)
-    run(() =>
-      schedule(tx, receive, (value) => {
-        result = value
-      }),
-    )
-  })
-}
+export class QrSessionConflict extends Error {}
 
 function validateStored(s: StoredSessionV1) {
   validateSession(s)
@@ -166,7 +86,7 @@ function validateStoredMinutes(session: StoredSessionV1, rows: readonly MinuteRo
   checkTotals(session, rows)
 }
 
-function minuteRange(id: string) {
+export function minuteRange(id: string) {
   // The next string after id bounds every compound key with exactly this sessionId.
   return IDBKeyRange.bound([id], [id + '\u0000'], false, true)
 }
@@ -179,7 +99,14 @@ export async function createSession(
   const session = copySession(input)
   const rows = copyMinutes(session, minutes)
   checkTotals(session, rows)
-  return transact(db, BOTH_STORES, 'readwrite', (tx, receive) => {
+  return transact(db, db.version === 2 ? ALL_STORES : BOTH_STORES, 'readwrite', (tx, receive) => {
+    if (db.version === 2) {
+      for (const name of ['qrImports', 'qrImportDetails']) {
+        receive(tx.objectStore(name).getKey(session.sessionId), (key) => {
+          if (key !== undefined) throw new QrSessionConflict('Session ID occupied by QR import')
+        })
+      }
+    }
     tx.objectStore('sessions').add({ ...session, lastSavedAt: Date.now() })
     const store = tx.objectStore('minutes')
     receive(store.openKeyCursor(minuteRange(session.sessionId)), (orphan) => {

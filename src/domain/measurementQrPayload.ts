@@ -10,7 +10,7 @@ export const maxQrJsonBytes = 4 * 1024 * 1024
 const headerFields = 13
 const rowFields = 5
 // Each valid row plus its separator needs at least 19 bytes: [1,0,0,0,"+00:00"],
-const maxRows = Math.floor(maxQrJsonBytes / 19)
+export const maxRows = Math.floor(maxQrJsonBytes / 19)
 
 const minuteMs = 60_000
 const dayMs = 24 * 60 * minuteMs
@@ -76,7 +76,7 @@ export function packMeasurementQr(a: MeasurementIntervalAggregation): string {
 
 type Header = Omit<MeasurementQrTransferV1, 'intervals'>
 
-function validateHeader(h: Record<keyof Header, unknown>): asserts h is Header {
+export function validateHeader(h: Record<keyof Header, unknown>): asserts h is Header {
   requireField(h.formatVersion === 1, 'unsupported formatVersion')
   requireField(
     h.intervalMinutes === 1 ||
@@ -91,14 +91,24 @@ function validateHeader(h: Record<keyof Header, unknown>): asserts h is Header {
   validateSession({ ...h, schemaVersion: 1, sourceKind: 'camera' } as HistorySessionV1)
 }
 
-function unpackRows(rows: unknown[], header: Header): readonly MeasurementInterval[] {
+// Expanded storage/API rows carry explicit boundaries and labels. Verify these against
+// the same values the wire decoder derives, before making a field-limited snapshot.
+function unpackRows(
+  rows: readonly unknown[],
+  header: Header,
+  expanded = false,
+): readonly MeasurementInterval[] {
   const intervals: MeasurementInterval[] = []
   let cursor = header.startedAt
   let totalIn = 0
   let totalOut = 0
   for (const row of rows) {
-    requireField(tuple(row, rowFields), 'interval tuple')
-    const [measuredMs, observedMs, incoming, outgoing, utcOffset] = row
+    const explicit = expanded ? (row as MeasurementInterval) : undefined
+    const fields = explicit
+      ? [explicit.measuredMs, explicit.observedMs, explicit.in, explicit.out, explicit.utcOffset]
+      : row
+    requireField(tuple(fields, rowFields), 'interval tuple')
+    const [measuredMs, observedMs, incoming, outgoing, utcOffset] = fields
     requireField(natural(measuredMs) && measuredMs > 0, 'measuredMs')
     requireField(natural(observedMs) && observedMs <= measuredMs, 'observedMs')
     requireField(natural(incoming) && natural(outgoing), 'interval counts')
@@ -116,6 +126,14 @@ function unpackRows(rows: unknown[], header: Header): readonly MeasurementInterv
       'interval crosses local slot',
     )
     const localStart = localLabel(slot)
+    if (expanded)
+      requireField(
+        explicit &&
+          explicit.startUtcMs === cursor &&
+          explicit.endUtcMs === endUtcMs &&
+          explicit.localStart === localStart,
+        'explicit interval boundaries or label',
+      )
     const previous = intervals[intervals.length - 1]
     requireField(
       previous?.localStart !== localStart || previous.utcOffset !== utcOffset,
@@ -212,4 +230,39 @@ export function unpackMeasurementQr(json: string): MeasurementQrTransferV1 {
   validateHeader(header)
   requireField(Array.isArray(rows), 'intervals')
   return Object.freeze({ ...header, intervals: unpackRows(rows, header) })
+}
+
+export function snapshotQrTransfer(input: MeasurementQrTransferV1): MeasurementQrTransferV1 {
+  const {
+    formatVersion,
+    sessionId,
+    revision,
+    intervalMinutes,
+    timeZone,
+    startedAt,
+    endedAt,
+    checkpointAt,
+    status,
+    endReason,
+    totalIn,
+    totalOut,
+  } = input
+  const header = {
+    formatVersion,
+    sessionId,
+    revision,
+    intervalMinutes,
+    timeZone,
+    startedAt,
+    endedAt,
+    checkpointAt,
+    status,
+    endReason,
+    totalIn,
+    totalOut,
+  }
+  validateHeader(header)
+  const rows = input.intervals
+  requireField(Array.isArray(rows) && rows.length <= maxRows, 'intervals')
+  return Object.freeze({ ...header, intervals: unpackRows(rows, header, true) })
 }
