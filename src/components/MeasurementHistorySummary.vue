@@ -21,6 +21,7 @@ const props = defineProps<{
     | 'totalOut'
   > &
     Partial<Pick<StoredSessionV1, 'sourceKind'>>
+  showTotal?: boolean
   detailed?: boolean
 }>()
 const { t, d } = useI18n({ useScope: 'global' })
@@ -86,7 +87,7 @@ function reason(value: StoredSessionV1['endReason']) {
       <dt>{{ t('counter.out') }}</dt>
       <dd>{{ session.totalOut }}</dd>
     </div>
-    <div v-if="detailed">
+    <div v-if="detailed || showTotal">
       <dt>{{ t('counter.total') }}</dt>
       <dd>{{ total }}</dd>
     </div>

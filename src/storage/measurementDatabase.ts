@@ -34,7 +34,10 @@ function checkSchema(tx: IDBTransaction, version: number) {
   }
 }
 
-function openDatabase(mode: 'normal' | 'existing' | 'upgrade'): Promise<IDBDatabase | null> {
+function openDatabase(
+  mode: 'normal' | 'existing' | 'upgrade',
+  boundedWait = false,
+): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     if (!globalThis.indexedDB) throw new DOMException('IndexedDB unavailable', 'NotSupportedError')
     // Unversioned open creates v1 on an empty site and never upgrades an existing DB.
@@ -45,11 +48,25 @@ function openDatabase(mode: 'normal' | 'existing' | 'upgrade'): Promise<IDBDatab
     let blocked = false
     let missing = false
     let failure: unknown
-    request.onblocked = () => {
+    // A queued request may not reach onblocked until an older tab processes versionchange.
+    // Mark it blocked before releasing the migration lock so a late upgrade always aborts.
+    const waitMs = 5000
+    let deadline = boundedWait ? performance.now() + waitMs : undefined
+    const timer = boundedWait ? setTimeout(stopWaiting, waitMs) : undefined
+    function stopWaiting() {
+      clearTimeout(timer)
       blocked = true
       reject(new DOMException('Close other history connections and retry', 'BlockedError'))
     }
+    function finishWaiting() {
+      clearTimeout(timer)
+      // IndexedDB events and timer callbacks use different task queues.
+      if (deadline !== undefined && performance.now() >= deadline) stopWaiting()
+      deadline = undefined
+    }
+    request.onblocked = stopWaiting
     request.onupgradeneeded = ({ oldVersion }) => {
+      finishWaiting()
       const tx = request.transaction!
       const db = request.result
       missing = mode === 'existing' && oldVersion === 0
@@ -80,10 +97,12 @@ function openDatabase(mode: 'normal' | 'existing' | 'upgrade'): Promise<IDBDatab
       }
     }
     request.onerror = () => {
+      clearTimeout(timer)
       if (missing && request.error?.name === 'AbortError') resolve(null)
       else reject(failure ?? request.error)
     }
     request.onsuccess = () => {
+      finishWaiting()
       const db = request.result
       db.onversionchange = () => db.close()
       if (blocked) {
@@ -112,12 +131,16 @@ export function openMeasurementHistory(mode?: 'existing') {
   return openDatabase(mode === 'existing' ? 'existing' : 'normal')
 }
 
-/** Explicit D-6 migration. No startup, writer or viewer invokes this API in 2A. */
+export function openExistingQrDatabase() {
+  return openDatabase('existing', true)
+}
+
+/** Only the confirmed first QR save calls this migration. */
 export async function migrateQrImportStorage(): Promise<void> {
   if (!globalThis.navigator?.locks)
     throw new DOMException('Web Locks unavailable', 'NotSupportedError')
   const acquired = await withMeasurementHistoryLock(async () => {
-    const db = await openDatabase('upgrade')
+    const db = await openDatabase('upgrade', true)
     db!.close()
   })
   if (!acquired) throw new DOMException('Measurement lock held', 'BlockedError')
