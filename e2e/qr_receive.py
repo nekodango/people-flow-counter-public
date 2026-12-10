@@ -37,7 +37,9 @@ def check_bundle(directory, enabled):
     assert ("jsqr" in names) == enabled
     assert ("qrcode-generator" in names) == enabled
     scripts = [f.read_text() for f in (directory / "assets").glob("*.js")]
-    for marker in ("Run QR scan diagnostics", "QR diagnostic frame unavailable"):
+    for marker in (
+        "Run QR scan diagnostics", "QR diagnostic frame unavailable", "High-resolution test mode",
+    ):
         assert any(marker in script for script in scripts) == enabled, marker
     assert bool(list((directory / "assets").glob("*QrReceive*.js"))) == enabled
 
@@ -88,6 +90,7 @@ def receive(browser, url, images):
     page = ctx.new_page()
     page.add_init_script("""
       window.cameraRequests = 0;
+      window.captureConstraints = [];
       window.cameraDenied = true;
       navigator.mediaDevices.getUserMedia = async constraints => {
         window.cameraRequests++;
@@ -99,6 +102,10 @@ def receive(browser, url, images):
         if (window.cameraDenied) throw new DOMException('denied', 'NotAllowedError');
         if (constraints.audio || constraints.video.facingMode.ideal !== 'environment')
           throw new Error('unexpected constraints');
+        window.captureConstraints.push(constraints);
+        if (window.rejectResolution && constraints.video.width)
+          throw new DOMException('size unavailable', 'OverconstrainedError');
+        if (window.track?.readyState === 'live') throw new Error('overlapping streams');
         const canvas = document.createElement('canvas');
         canvas.width = window.denseFrame ? 1920 : 630;
         canvas.height = window.denseFrame ? 1080 : 630;
@@ -137,11 +144,14 @@ def receive(browser, url, images):
     no_history_access(page)
     button(page, "QRコードを読み取る").click()
     start = button(page, "カメラで読取開始")
+    mode = page.get_by_role("combobox", name="カメラ取得モード")
+    expect(mode).to_have_value("normal")
     expect(start).to_be_visible()
     assert page.evaluate("window.cameraRequests") == 0
     page.evaluate("window.holdCamera = true")
     button(page, "Camera開始").click()
     expect(start).to_be_disabled()
+    expect(mode).to_be_disabled()
     page.evaluate("window.releaseRequest(); window.holdCamera = false")
     expect(start).to_be_enabled()
     start.click()
@@ -149,13 +159,32 @@ def receive(browser, url, images):
     page.evaluate("window.cameraDenied = false")
     start.click()
     page.wait_for_function("window.track?.readyState === 'live'")
+    expect(mode).to_be_disabled()
     expect(button(page, "Camera開始")).to_be_disabled()
     expect(button(page, "計測を開始")).to_be_disabled()
     page.evaluate("track.dispatchEvent(new Event('ended'))")
     expect(page.locator(".reader").get_by_role("alert")).to_contain_text("映像を取得できません")
     assert page.evaluate("track.readyState") == "ended"
+    normal = {"audio": False, "video": {"facingMode": {"ideal": "environment"}}}
+    high = {
+        "audio": False,
+        "video": {**normal["video"], "width": {"ideal": 1280}, "height": {"ideal": 720}},
+    }
+    assert page.evaluate("window.captureConstraints") == [normal]
+    mode.select_option("high-resolution")
+    page.evaluate("window.rejectResolution = true")
     start.click()
     page.wait_for_function("track.readyState === 'live'")
+    expect(page.locator(".reader")).to_contain_text("通常モードの取得条件に切り替えました")
+    assert page.evaluate("window.captureConstraints.slice(-2)") == [high, normal]
+    button(page, "読取を中断").click()
+    assert page.evaluate("track.readyState") == "ended"
+    # A browser can also accept ideal constraints and return its smaller native stream.
+    page.evaluate("window.rejectResolution = false")
+    start.click()
+    page.wait_for_function("track.readyState === 'live'")
+    assert page.evaluate("window.captureConstraints") == [normal, high, normal, high]
+    expect(page.get_by_text("通常モードの取得条件に切り替えました", exact=False)).to_have_count(0)
     ctx.set_offline(True)
     requests = []
     page.on("request", lambda req: requests.append(req.url) if req.url.startswith("http") else None)
@@ -182,6 +211,7 @@ def receive(browser, url, images):
     expect(report).to_have_count(0)
     expect(button(page, "QR読取診断")).to_have_count(0)
     assert page.evaluate("track.readyState") == "ended"
+    mode.select_option("normal")
     start.click()
     page.wait_for_function("track.readyState === 'live'")
     page.evaluate("image => window.showFrame(image)", images[0])
@@ -213,8 +243,13 @@ def receive(browser, url, images):
     button(page, "Scan QR codes").click()
     expect(page.locator(".reader")).to_contain_text("Received 0")
     page.evaluate("window.denseFrame = true")
+    mode = page.get_by_role("combobox", name="Camera capture mode")
+    expect(mode).to_have_value("normal")
+    mode.select_option("high-resolution")
     button(page, "Start camera scanner").click()
     page.wait_for_function("track.readyState === 'live'")
+    expect(mode).to_be_disabled()
+    assert page.evaluate("window.captureConstraints.at(-1)") == high
     page.evaluate("image => window.showFrame(image)", images[0])
     # The first full-size transfer frame has only two source pixels per module.
     # Wait for the new image to be presented by the video element.
@@ -224,6 +259,8 @@ def receive(browser, url, images):
     report = page.get_by_role("region", name="QR scan diagnostics results")
     rows = report.get_by_role("listitem")
     expect(rows).to_have_count(3)
+    expect(report.locator("dd").nth(1)).to_contain_text("1920 × 1080")
+    expect(report.locator("dd").nth(2)).to_contain_text("1920 × 1080")
     expect(rows.nth(0)).to_contain_text("800 × 450")
     expect(rows.nth(0)).to_contain_text("jsQR · No QR decoded")
     expect(rows.nth(1)).to_contain_text("1280 × 720")
@@ -233,6 +270,12 @@ def receive(browser, url, images):
     button(page, "Pause scanning").click()
     assert page.evaluate("track.readyState") == "ended"
     expect(report).to_be_visible()
+    mode.select_option("normal")
+    button(page, "Start camera scanner").click()
+    page.wait_for_function("track.readyState === 'live'")
+    expect(report).to_have_count(0)
+    button(page, "Close scanner").click()
+    assert page.evaluate("track.readyState") == "ended"
     assert page.evaluate("window.historyCalls") == []
     assert requests == [], requests
     ctx.close()
@@ -248,6 +291,7 @@ def main():
         sender.goto(prod)
         expect(sender.get_by_role("main")).to_be_visible()
         expect(button(sender, "Scan QR codes")).to_have_count(0)
+        expect(sender.get_by_role("combobox", name="Camera capture mode")).to_have_count(0)
         expect(sender.get_by_text("Synthetic data for device testing")).to_have_count(0)
         receive(browser, stage, sample_images(sender, stage))
         print(f"Chromium {browser.version}: production isolation and offline QR round-trip passed")

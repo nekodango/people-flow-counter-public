@@ -3,17 +3,64 @@ import jsQR from 'jsqr'
 const scanDelayMs = 250
 const maxSide = 800
 
-/** One camera request and one serial scan loop per explicit start. */
+export type QrCameraMode = 'normal' | 'high-resolution'
+
+interface CaptureOptions {
+  mode: QrCameraMode
+  onFallback?: () => void
+}
+
+let pendingRequest: Promise<MediaStream> | undefined
+
+async function requestCamera(signal: AbortSignal, { mode, onFallback }: CaptureOptions) {
+  const video = { facingMode: { ideal: 'environment' } }
+  if (mode === 'high-resolution') {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { ...video, width: { ideal: 1280 }, height: { ideal: 720 } },
+      })
+    } catch (error) {
+      const name = error && typeof error === 'object' && 'name' in error ? error.name : undefined
+      if (
+        signal.aborted ||
+        name === 'NotAllowedError' ||
+        name === 'SecurityError' ||
+        name === 'AbortError' ||
+        name === 'InvalidStateError'
+      ) {
+        throw error
+      }
+      onFallback?.()
+    }
+  }
+  return navigator.mediaDevices.getUserMedia({ audio: false, video })
+}
+
 export async function scanMeasurementQr(
   video: HTMLVideoElement,
   signal: AbortSignal,
   onFrame: (raw: string) => void,
   onFailure: () => void,
+  options: CaptureOptions = { mode: 'normal' },
 ) {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: { ideal: 'environment' } },
-  })
+  // A stopped receiver may still be waiting on the browser's camera permission dialog.
+  // Let it release any late stream before another start (including a reopened receiver).
+  while (pendingRequest) {
+    try {
+      await pendingRequest
+    } catch {
+      // The previous receiver handles its own acquisition error.
+    }
+  }
+  if (signal.aborted) return
+  pendingRequest = requestCamera(signal, options)
+  let stream: MediaStream
+  try {
+    stream = await pendingRequest
+  } finally {
+    pendingRequest = undefined
+  }
   const canvas = document.createElement('canvas')
   let timer: ReturnType<typeof setTimeout>
   let lastRaw: string | undefined
