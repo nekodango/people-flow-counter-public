@@ -439,7 +439,7 @@ describe('measurement history', () => {
   })
 
   it('releases the connection on versionchange and refuses to downgrade a newer DB', async () => {
-    const upgrade = indexedDB.open('people-flow-counter', 2)
+    const upgrade = indexedDB.open('people-flow-counter', 3)
     await new Promise<void>((resolve, reject) => {
       upgrade.onsuccess = () => {
         upgrade.result.close()
