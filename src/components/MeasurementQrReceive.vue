@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, 
 import { useI18n } from 'vue-i18n'
 import { decodeMeasurementQr } from '@/domain/measurementQrCodec'
 import { MeasurementQrCollection } from '@/domain/measurementQrCollection'
+import type { QrCameraMode } from '@/presentation/measurementQrCamera'
 import type { MeasurementQrTransferV1 } from '@/types/measurementQr'
 import MeasurementQrDiagnostics from './MeasurementQrDiagnostics.vue'
 import MeasurementHistorySummary from './MeasurementHistorySummary.vue'
@@ -14,6 +15,10 @@ const { t: qr } = useI18n({
   useScope: 'local',
   messages: {
     ja: {
+      mode: 'カメラ取得モード',
+      normal: '通常モード',
+      highResolution: '高解像度検証モード（1280 × 720 希望）',
+      fallback: '高解像度の取得に失敗したため、通常モードの取得条件に切り替えました。',
       start: 'カメラで読取開始',
       stop: '読取を中断',
       reset: '最初からやり直す',
@@ -42,6 +47,10 @@ const { t: qr } = useI18n({
       note: 'SHA-256はデータの整合性を確認します。送信者の身元は認証されません。',
     },
     en: {
+      mode: 'Camera capture mode',
+      normal: 'Normal mode',
+      highResolution: 'High-resolution test mode (request 1280 × 720)',
+      fallback: 'The high-resolution request failed. Using normal camera constraints.',
       start: 'Start camera scanner',
       stop: 'Pause scanning',
       reset: 'Start over',
@@ -78,6 +87,9 @@ const showMissing = ref(false)
 const missing = computed(() => (count.value ? collection.value.missing.join(', ') : ''))
 const result = shallowRef<MeasurementQrTransferV1 | null>(null)
 const scanning = ref(false)
+const cameraMode = ref<QrCameraMode>('normal')
+const usedFallback = ref(false)
+const scanNumber = ref(0)
 const restoring = ref(false)
 const error = ref('')
 const page = ref(0)
@@ -166,6 +178,8 @@ async function start() {
   }
   const request = new AbortController()
   controller = request
+  scanNumber.value++
+  usedFallback.value = false
   scanning.value = true
   emit('cameraUse', true)
   error.value = ''
@@ -177,9 +191,15 @@ async function start() {
   try {
     const { scanMeasurementQr } = await import('@/presentation/measurementQrCamera')
     if (!request.signal.aborted)
-      await scanMeasurementQr(video.value!, request.signal, receive, () => fail('camera'))
+      await scanMeasurementQr(video.value!, request.signal, receive, () => fail('camera'), {
+        mode: cameraMode.value,
+        onFallback: () => {
+          usedFallback.value = true
+        },
+      })
   } catch (e) {
-    fail(e instanceof Error && e.name === 'NotAllowedError' ? 'denied' : 'camera')
+    const denied = e && typeof e === 'object' && 'name' in e && e.name === 'NotAllowedError'
+    fail(denied ? 'denied' : 'camera')
   }
 }
 function visibility() {
@@ -204,7 +224,15 @@ onBeforeUnmount(() => {
 <template>
   <div class="reader">
     <p>{{ qr('retention') }}</p>
+    <label>
+      {{ qr('mode') }}
+      <select v-model="cameraMode" :disabled="scanning || blocked">
+        <option value="normal">{{ qr('normal') }}</option>
+        <option value="high-resolution">{{ qr('highResolution') }}</option>
+      </select>
+    </label>
     <video ref="video" v-show="scanning" playsinline muted :aria-label="qr('preview')"></video>
+    <p v-if="scanning && usedFallback" role="status">{{ qr('fallback') }}</p>
     <button v-if="scanning" type="button" @click="stop">{{ qr('stop') }}</button>
     <button
       v-else-if="error !== 'limit' && (!count || count < collection.total)"
@@ -215,7 +243,11 @@ onBeforeUnmount(() => {
       {{ qr('start') }}
     </button>
     <button v-if="count || error" type="button" @click="reset">{{ qr('reset') }}</button>
-    <MeasurementQrDiagnostics :video="video" :signal="scanning ? controller?.signal : undefined" />
+    <MeasurementQrDiagnostics
+      :key="scanNumber"
+      :video="video"
+      :signal="scanning ? controller?.signal : undefined"
+    />
     <p role="status">
       {{ qr('progress', { count, total: collection.total || '—' }) }}
       <strong v-if="result">{{ qr('complete') }}</strong
