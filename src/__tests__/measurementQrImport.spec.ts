@@ -9,7 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggregation'
 import { maxQrJsonBytes, unpackMeasurementQr } from '@/domain/measurementQrPayload'
 import { qrHistory } from '@/presentation/measurementQrFixture'
-import { migrateQrImportStorage, transact } from '@/storage/measurementDatabase'
+import {
+  migrateQrImportStorage,
+  openExistingQrDatabase,
+  transact,
+} from '@/storage/measurementDatabase'
 import {
   createSession,
   deleteSession,
@@ -146,6 +150,68 @@ describe('explicit IndexedDB migration', () => {
       name: reason === 'busy' ? 'BlockedError' : 'NotSupportedError',
     })
     expect(open).not.toHaveBeenCalled()
+  })
+
+  it('refuses an upgrade delivered at the deadline before the timer callback runs', async () => {
+    const db = await connect()
+    await createSession(db, history.session, history.minutes)
+    const original = await getSession(db, id)
+    db.close()
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    const pending = migrateQrImportStorage()
+    clock.mockReturnValue(5000)
+    await expect(pending).rejects.toMatchObject({ name: 'BlockedError' })
+    const retained = await connect()
+    expect(retained.version).toBe(1)
+    expect(await getSession(retained, id)).toEqual(original)
+    expect(locks.held.size).toBe(0)
+  })
+
+  it('closes a late successful existing-only connection', async () => {
+    const old = await connect()
+    old.close()
+    const open = vi.spyOn(indexedDB, 'open')
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    const pending = openExistingQrDatabase()
+    clock.mockReturnValue(5001)
+    await expect(pending).rejects.toMatchObject({ name: 'BlockedError' })
+    const late = open.mock.results[0]!.value.result as IDBDatabase
+    expect(() => late.transaction('sessions')).toThrow(
+      expect.objectContaining({ name: 'InvalidStateError' }),
+    )
+  })
+
+  it('admits just one concurrent migration under the measurement lock', async () => {
+    const old = await connect()
+    old.close()
+    const open = vi.spyOn(indexedDB, 'open')
+    const first = migrateQrImportStorage()
+    await expect(migrateQrImportStorage()).rejects.toMatchObject({ name: 'BlockedError' })
+    await first
+    expect(open).toHaveBeenCalledTimes(1)
+    expect((await connect()).version).toBe(2)
+  })
+
+  it('releases the lock and aborts a queued upgrade even if no blocked event arrives', async () => {
+    const old = await connect()
+    old.onversionchange = null
+    // Queue a real upgrade behind an older blocked request. The second request receives no events.
+    const first = indexedDB.open(old.name, 2)
+    first.onupgradeneeded = () => first.transaction!.abort()
+    await new Promise<void>((resolve) => {
+      first.onblocked = () => resolve()
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const outcome = migrateQrImportStorage().catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(await outcome).toMatchObject({ name: 'BlockedError' })
+      expect(locks.held.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+      old.close()
+    }
+    expect((await connect()).version).toBe(1)
   })
 
   it('aborts a late upgrade after reporting blocked', async () => {

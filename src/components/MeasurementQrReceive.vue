@@ -6,11 +6,11 @@ import { MeasurementQrCollection } from '@/domain/measurementQrCollection'
 import type { QrCameraMode } from '@/presentation/measurementQrCamera'
 import type { MeasurementQrTransferV1 } from '@/types/measurementQr'
 import MeasurementQrDiagnostics from './MeasurementQrDiagnostics.vue'
-import MeasurementHistorySummary from './MeasurementHistorySummary.vue'
+import MeasurementQrResult from './MeasurementQrResult.vue'
+import MeasurementQrSave from './MeasurementQrSave.vue'
 
 const props = defineProps<{ blocked: boolean }>()
-const emit = defineEmits<{ cameraUse: [busy: boolean] }>()
-const { t, locale } = useI18n({ useScope: 'global' })
+const emit = defineEmits<{ cameraUse: [busy: boolean]; detail: [id: string] }>()
 const { t: qr } = useI18n({
   useScope: 'local',
   messages: {
@@ -23,7 +23,7 @@ const { t: qr } = useI18n({
       stop: '読取を中断',
       reset: '最初からやり直す',
       retention:
-        '中断後は続きから読み取れます。読取画面を閉じるかページを再読み込みすると、受信内容は消去されます。',
+        '中断後は続きから読み取れます。読取画面を閉じるかページを再読み込みすると、未保存の受信内容は消去されます。保存した結果は履歴に残ります。',
       preview: 'QR読取用カメラの映像',
       progress: '受信済み {count} / {total} 枚',
       missing: '未受信の番号',
@@ -55,7 +55,7 @@ const { t: qr } = useI18n({
       stop: 'Pause scanning',
       reset: 'Start over',
       retention:
-        'Pause to keep your progress. Closing the scanner or reloading the page clears the received data.',
+        'Pause to keep your progress. Closing the scanner or reloading the page clears unsaved data. Saved QR results remain in history.',
       preview: 'QR scanner camera preview',
       progress: 'Received {count} of {total} QR codes',
       missing: 'Missing numbers',
@@ -83,6 +83,8 @@ const { t: qr } = useI18n({
 const video = useTemplateRef('video')
 const collection = shallowRef(new MeasurementQrCollection())
 const count = ref(0)
+const receivedAt = ref(0)
+const total = ref(0)
 const showMissing = ref(false)
 const missing = computed(() => (count.value ? collection.value.missing.join(', ') : ''))
 const result = shallowRef<MeasurementQrTransferV1 | null>(null)
@@ -92,23 +94,6 @@ const usedFallback = ref(false)
 const scanNumber = ref(0)
 const restoring = ref(false)
 const error = ref('')
-const page = ref(0)
-const pageSize = 60
-const rows = computed(() =>
-  result.value?.intervals.slice(page.value * pageSize, (page.value + 1) * pageSize),
-)
-const seconds = computed(
-  () =>
-    new Intl.NumberFormat(locale.value, {
-      style: 'unit',
-      unit: 'second',
-      unitDisplay: 'long',
-      maximumFractionDigits: 3,
-    }),
-)
-const observed = computed(
-  () => result.value?.intervals.reduce((ms, row) => ms + row.observedMs, 0) ?? 0,
-)
 let controller: AbortController | undefined
 
 function stop() {
@@ -121,10 +106,10 @@ function reset() {
   stop()
   collection.value = new MeasurementQrCollection()
   count.value = 0
+  total.value = 0
   result.value = null
   restoring.value = false
   error.value = ''
-  page.value = 0
   showMissing.value = false
 }
 async function restore(batch: MeasurementQrCollection) {
@@ -132,7 +117,12 @@ async function restore(batch: MeasurementQrCollection) {
   restoring.value = true
   try {
     const decoded = await decodeMeasurementQr(batch.values())
-    if (batch === collection.value) result.value = decoded
+    if (batch === collection.value) {
+      receivedAt.value = Date.now()
+      result.value = decoded
+      restoring.value = false
+      collection.value = new MeasurementQrCollection()
+    }
   } catch (e) {
     if (batch !== collection.value) return
     const reason = e instanceof Error ? e.message : ''
@@ -160,6 +150,7 @@ function receive(raw: string) {
     }
     error.value = ''
     if (status === 'duplicate') return
+    total.value = batch.total
     count.value = batch.count
     if (batch.count === batch.total) void restore(batch)
   } catch {
@@ -235,7 +226,7 @@ onBeforeUnmount(() => {
     <p v-if="scanning && usedFallback" role="status">{{ qr('fallback') }}</p>
     <button v-if="scanning" type="button" @click="stop">{{ qr('stop') }}</button>
     <button
-      v-else-if="error !== 'limit' && (!count || count < collection.total)"
+      v-else-if="error !== 'limit' && (!count || count < total)"
       type="button"
       :disabled="blocked"
       @click="start"
@@ -249,64 +240,29 @@ onBeforeUnmount(() => {
       :signal="scanning ? controller?.signal : undefined"
     />
     <p role="status">
-      {{ qr('progress', { count, total: collection.total || '—' }) }}
+      {{ qr('progress', { count, total: total || '—' }) }}
       <strong v-if="result">{{ qr('complete') }}</strong
       ><span v-if="restoring">{{ qr('restoring') }}</span>
     </p>
     <details
-      v-if="count && count < collection.total"
+      v-if="count && count < total"
       @toggle="showMissing = ($event.currentTarget as HTMLDetailsElement).open"
     >
       <summary>{{ qr('missing') }}</summary>
       <p v-if="showMissing">{{ missing }}</p>
     </details>
     <p v-if="error" role="alert">
-      {{ qr(error) }} {{ count && count === collection.total ? qr('restore') : '' }}
+      {{ qr(error) }} {{ count && count === total ? qr('restore') : '' }}
     </p>
     <template v-if="result">
-      <MeasurementHistorySummary :session="result" detailed />
-      <p>{{ t('history.interval') }} · {{ t('history.intervalOption', result.intervalMinutes) }}</p>
-      <p>
-        {{ t('history.measured') }} ·
-        {{ seconds.format((result.checkpointAt - result.startedAt) / 1000) }} /
-        {{ t('history.observed') }} · {{ seconds.format(observed / 1000) }}
-      </p>
+      <MeasurementQrSave
+        :result="result"
+        :received-at="receivedAt"
+        :blocked="blocked"
+        @detail="emit('detail', $event)"
+      />
       <p>{{ qr('note') }}</p>
-      <p v-if="!result.intervals.length">{{ t('history.noMinutes') }}</p>
-      <div v-else class="table-wrap">
-        <table>
-          <caption>
-            {{
-              t('history.intervalCounts')
-            }}
-          </caption>
-          <thead>
-            <tr>
-              <th>{{ t('history.intervalStart') }}</th>
-              <th>{{ t('counter.in') }}</th>
-              <th>{{ t('counter.out') }}</th>
-              <th>{{ t('history.measured') }}</th>
-              <th>{{ t('history.observed') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row.startUtcMs">
-              <th scope="row">{{ row.localStart.replace('T', ' ') }} UTC{{ row.utcOffset }}</th>
-              <td>{{ row.in }}</td>
-              <td>{{ row.out }}</td>
-              <td>{{ seconds.format(row.measuredMs / 1000) }}</td>
-              <td>{{ seconds.format(row.observedMs / 1000) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div v-if="result.intervals.length > pageSize">
-        <button :disabled="page === 0" @click="page--">{{ t('history.previous') }}</button>
-        {{ page + 1 }} / {{ Math.ceil(result.intervals.length / pageSize) }}
-        <button :disabled="(page + 1) * pageSize >= result.intervals.length" @click="page++">
-          {{ t('history.next') }}
-        </button>
-      </div>
+      <MeasurementQrResult :result="result" />
     </template>
   </div>
 </template>
@@ -326,13 +282,5 @@ video {
 button {
   min-height: 44px;
   margin: 0.25rem;
-}
-.table-wrap {
-  overflow-x: auto;
-}
-td,
-th {
-  padding: 0.4rem;
-  text-align: start;
 }
 </style>

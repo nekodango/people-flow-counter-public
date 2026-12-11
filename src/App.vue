@@ -34,6 +34,7 @@ const MeasurementQrTools =
   import.meta.env.MODE === 'autosave-test' && import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
     ? defineAsyncComponent(() => import('@/components/MeasurementQrTools.vue'))
     : null
+const qrWriting = ref(false)
 const qrCameraInUse = ref(false)
 const privacyLanguages = computed(() =>
   locale.value === 'ja' ? (['ja', 'en'] as const) : (['en', 'ja'] as const),
@@ -294,6 +295,7 @@ const canStartMeasurement = computed(
   () =>
     !deletingHistory.value &&
     !qrCameraInUse.value &&
+    !qrWriting.value &&
     measurementSessionState.value.status === 'idle' &&
     isActive.value &&
     !isBusy.value &&
@@ -524,7 +526,7 @@ function handleVideoChange(video: HTMLVideoElement | null): void {
 }
 
 function handleStartCamera(): void {
-  if (qrCameraInUse.value) return
+  if (qrCameraInUse.value || qrWriting.value) return
   cameraSettingsOpen.value = true
   void startCamera()
 }
@@ -631,7 +633,7 @@ onBeforeUnmount(() => {
                   v-if="status !== 'switching'"
                   type="button"
                   class="camera-start-button"
-                  :disabled="isBusy || isActive || qrCameraInUse"
+                  :disabled="isBusy || isActive || qrCameraInUse || qrWriting"
                   @click="handleStartCamera"
                 >
                   {{ t('camera.start') }}
@@ -909,12 +911,13 @@ onBeforeUnmount(() => {
 
     <MeasurementQrTools
       v-if="MeasurementQrTools"
-      :blocked="isMeasurementRunning || isBusy || isActive"
+      @writing="qrWriting = $event"
+      :blocked="historyDeletionBlocked || isBusy || isActive || deletingHistory"
       @camera-use="qrCameraInUse = $event"
     />
     <MeasurementHistory
       v-if="historyEnabled"
-      :deletion-blocked="historyDeletionBlocked"
+      :deletion-blocked="historyDeletionBlocked || qrWriting"
       @deleting="deletingHistory = $event"
     />
   </main>
