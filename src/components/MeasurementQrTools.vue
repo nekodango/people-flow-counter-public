@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { qrHistory } from '@/presentation/measurementQrFixture'
+import {
+  deviceFixtureHours,
+  deviceQrHistory,
+  type DeviceFixtureHours,
+} from '@/presentation/measurementQrFixture'
+import type { MeasurementIntervalMinutes } from '@/types/measurementIntervalAggregation'
 
 import MeasurementQrImportHistory from './MeasurementQrImportHistory.vue'
 import { qrWriteBusy } from '@/presentation/measurementQrImportUi'
@@ -25,7 +30,11 @@ const Receiver = defineAsyncComponent(() => import('./MeasurementQrReceive.vue')
 const Export = defineAsyncComponent(() => import('./MeasurementQrExport.vue'))
 const receiving = ref(false)
 const sample = ref(false)
-const detail = computed(() => qrHistory(4))
+const hours = ref<DeviceFixtureHours>(4)
+const intervalMinutes = ref<MeasurementIntervalMinutes>(1)
+const intervalOptions = [1, 5, 15, 60] as const
+const detail = computed(() => deviceQrHistory(hours.value))
+const { t: globalText } = useI18n({ useScope: 'global' })
 const { t } = useI18n({
   useScope: 'local',
   messages: {
@@ -34,6 +43,8 @@ const { t } = useI18n({
       read: 'QRコードを読み取る',
       close: '読取画面を閉じる',
       sample: '実機検証用の合成データ',
+      duration: '計測時間',
+      hours: '{count}時間',
       blocked:
         '計測を終了し、計測用カメラを停止してください。履歴の保存・削除が終わると操作できます。',
     },
@@ -42,6 +53,8 @@ const { t } = useI18n({
       read: 'Scan QR codes',
       close: 'Close scanner',
       sample: 'Synthetic data for device testing',
+      duration: 'Measurement duration',
+      hours: '{count} hour | {count} hours',
       blocked: 'Finish the measurement, stop its camera and wait for history changes to finish.',
     },
   },
@@ -77,13 +90,46 @@ const { t } = useI18n({
     />
     <details @toggle="sample = ($event.currentTarget as HTMLDetailsElement).open">
       <summary>{{ t('sample') }}</summary>
-      <Export v-if="sample" :detail="detail" :interval-minutes="1" synthetic />
+      <template v-if="sample">
+        <div class="sample-options">
+          <label>
+            {{ t('duration') }}
+            <select v-model="hours">
+              <option v-for="size in deviceFixtureHours" :key="size" :value="size">
+                {{ t('hours', size) }}
+              </option>
+            </select>
+          </label>
+          <label>
+            {{ globalText('history.interval') }}
+            <select v-model="intervalMinutes">
+              <option v-for="size in intervalOptions" :key="size" :value="size">
+                {{ globalText('history.intervalOption', size) }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <Export
+          :key="`${hours}-${intervalMinutes}`"
+          :detail="detail"
+          :interval-minutes="intervalMinutes"
+          synthetic
+        />
+      </template>
     </details>
   </section>
 </template>
 <style scoped>
 .qr-tools {
   margin-block: 1rem;
+}
+.sample-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.sample-options select {
+  min-height: 44px;
 }
 summary,
 button {

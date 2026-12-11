@@ -42,6 +42,7 @@ def check_bundle(directory, enabled):
     for marker in (
         "Device storage is unavailable.", "Saved QR results", "QR storage requires v2",
         "Run QR scan diagnostics", "QR diagnostic frame unavailable", "High-resolution test mode",
+        "Synthetic data for device testing", "Measurement duration", "測定-QR-20261208",
     ):
         assert any(marker in script for script in scripts) == enabled, marker
     assert bool(list((directory / "assets").glob("*QrReceive*.js"))) == enabled
@@ -74,21 +75,20 @@ def track_history_access(page):
     }""")
 
 
-def sample_images(page, url):
-    page.goto(url)
-    track_history_access(page)
-    page.get_by_text("Synthetic data for device testing", exact=True).click()
+def sample_images(page, count):
     button(page, "Show results as QR codes").click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("Synthetic data")
-    expect(dialog).to_contain_text("Total QR codes: 3")
+    expect(dialog.get_by_text(f"Total QR codes: {count}", exact=True)).to_be_visible()
     images = []
-    for index in range(3):
+    for index in range(count):
         if index:
             button(dialog, "Next").click()
         images.append(dialog.locator("canvas").evaluate("(canvas) => canvas.toDataURL()"))
-    button(dialog, "Previous").click()
-    expect(dialog).to_contain_text("2 / 3")
+    if count > 1:
+        button(dialog, "Previous").click()
+        expect(dialog).to_contain_text(f"{count - 1} / {count}")
+    button(dialog, "Close").click()
     assert page.evaluate("window.historyCalls") == [], page.evaluate("window.historyCalls")
     return images
 
@@ -357,11 +357,7 @@ def receive(ctx, url, images):
 
 
 def receive_duplicate_and_delete(page, images):
-    button(page, "Start camera scanner").click()
-    page.wait_for_function("window.track?.readyState === 'live'")
-    for idx, image in enumerate(images):
-        page.evaluate("image => window.showFrame(image)", image)
-        expect(page.locator(".reader")).to_contain_text(f"Received {idx + 1} of 3")
+    scan_images(page, images)
     button(page, "Save result").click()
     expect(page.locator(".qr-save")).to_contain_text("same result is already saved")
     button(page, "View saved details").click()
@@ -373,6 +369,73 @@ def receive_duplicate_and_delete(page, images):
     button(history, "Delete QR result").click()
     button(dialog, "Delete").click()
     expect(history).to_contain_text("No QR results have been saved.")
+
+
+def scan_images(page, images):
+    button(page, "Start camera scanner").click()
+    page.wait_for_function("window.track?.readyState === 'live'")
+    for idx, image in enumerate(images):
+        page.evaluate("image => window.showFrame(image)", image)
+        expect(page.locator(".reader")).to_contain_text(f"Received {idx + 1} of {len(images)} QR")
+    expect(page.get_by_text("Scan and restore complete")).to_be_visible()
+
+
+def check_fixture_selections(browser, sender, url):
+    sender.goto(url)
+    track_history_access(sender)
+    sender.get_by_text("Synthetic data for device testing", exact=True).click()
+    duration = sender.get_by_label("Measurement duration")
+    interval = sender.get_by_label("Aggregation interval")
+    expect(duration).to_have_value("4")
+    expect(interval).to_have_value("1")
+    default_images = sample_images(sender, 3)
+
+    page = browser.new_page(locale="en-US")
+    setup_camera(page)
+    page.goto(url)
+    button(page, "Scan QR codes").click()
+    page.evaluate("window.cameraDenied = false")
+    for hours, total, counts in [
+        (1, 1181, [1, 1, 1, 1]), (4, 4373, [3, 1, 1, 1]),
+        (8, 8827, [5, 2, 1, 1]), (24, 25890, [14, 4, 2, 1]),
+    ]:
+        duration.select_option(str(hours))
+        for minutes, count in zip((1, 5, 15, 60), counts, strict=True):
+            interval.select_option(str(minutes))
+            images = sample_images(sender, count)
+            scan_images(page, images)
+            reader = page.locator(".reader")
+            expect(reader.get_by_text(str(total), exact=True)).to_be_visible()
+            unit = "minute" if minutes == 1 else "minutes"
+            expect(reader).to_contain_text(f"Aggregation interval · {minutes} {unit}")
+            button(page, "Save result").click()
+            if (hours, minutes) == (1, 1):
+                button(page, "Confirm and save").click()
+            if minutes == 1:
+                expect(page.locator(".qr-save")).to_contain_text("Result saved.")
+            else:
+                expect(page.locator(".qr-save")).to_contain_text("saved at another interval")
+            button(page, "Start over").click()
+
+    page.reload()
+    button(page, "Saved QR results").click()
+    history = page.locator(".qr-history")
+    entries = history.get_by_role("listitem")
+    expect(entries).to_have_count(4)
+    button(entries.filter(has_text="25890"), "Measurement details").click()
+    expect(history).to_contain_text("1 / 25")
+    button(page, "Scan QR codes").click()
+    page.evaluate("window.cameraDenied = false")
+    interval.select_option("1")
+    scan_images(page, sample_images(sender, 14))
+    button(page, "Save result").click()
+    expect(page.locator(".qr-save")).to_contain_text("same result is already saved")
+    button(history, "Delete QR result").click()
+    button(history.get_by_role("dialog"), "Delete").click()
+    expect(entries).to_have_count(3)
+    expect(entries.filter(has_text="25890")).to_have_count(0)
+    page.close()
+    return default_images
 
 
 def verify_original(page):
@@ -430,9 +493,11 @@ def main():
                 probe.goto(url)
                 expect(probe.get_by_role("main")).to_be_visible()
                 expect(button(probe, "Saved QR results")).to_have_count(0)
+                expect(probe.get_by_text("Synthetic data for device testing")).to_have_count(0)
+                expect(probe.get_by_label("Measurement duration")).to_have_count(0)
                 assert probe.evaluate("window.opens") == 0
                 probe.close()
-        images = sample_images(sender, stage)
+        images = check_fixture_selections(browser, sender, stage)
         with TemporaryDirectory() as profile:
             options = dict(executable_path=shutil.which("chromium"), locale="ja-JP")
             receive(pw.chromium.launch_persistent_context(profile, **options), stage, images)
@@ -447,7 +512,7 @@ def main():
             receive_duplicate_and_delete(page, images)
             verify_original(page)
             reopened.close()
-        print(f"Chromium {browser.version}: production isolation and offline QR round-trip passed")
+        print(f"Chromium {browser.version}: 16 fixture transfers, production isolation and offline QR round-trip passed")
         browser.close()
 
 

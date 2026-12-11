@@ -7,7 +7,7 @@ import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggre
 import { decodeMeasurementQr, encodeMeasurementQr } from '@/domain/measurementQrCodec'
 import { packMeasurementQr, unpackMeasurementQr } from '@/domain/measurementQrPayload'
 import type { MeasurementIntervalMinutes } from '@/types/measurementIntervalAggregation'
-import { qrHistory } from '@/presentation/measurementQrFixture'
+import { deviceFixtureHours, deviceQrHistory, qrHistory } from '@/presentation/measurementQrFixture'
 
 // Construct v1 wire data independently of the production packer, including a
 // matching digest so negative cases reach the gzip, UTF-8 and payload validators.
@@ -21,9 +21,24 @@ function framesFor(bytes: Uint8Array) {
 }
 
 describe('measurement QR v1', () => {
-  describe.each([1, 8, 24])('%i hours', (hours) => {
+  it('retains the original four-hour fixture and gives each duration its own session', () => {
+    expect(deviceQrHistory(4)).toStrictEqual(qrHistory(4))
+    const ids = deviceFixtureHours.map((hours) => {
+      const { session, minutes } = deviceQrHistory(hours)
+      expect(minutes.every((row) => row.sessionId === session.sessionId)).toBe(true)
+      return session.sessionId
+    })
+    expect(new Set(ids).size).toBe(4)
+  })
+
+  describe.each([
+    [1, 638, 543, 2_060_352],
+    [4, 2_405, 1_968, 7_514_550],
+    [8, 4_919, 3_908, 14_881_838],
+    [24, 14_359, 11_531, 43_283_687],
+  ] as const)('%i hours', (hours, totalIn, totalOut, observedMs) => {
     it.each([1, 5, 15, 60] as const)('recovers all fields and totals at %i minutes', async (n) => {
-      const detail = qrHistory(hours)
+      const detail = deviceQrHistory(hours)
       const saved = structuredClone(detail)
       Object.freeze(detail.session)
       detail.minutes.forEach(Object.freeze)
@@ -35,6 +50,10 @@ describe('measurement QR v1', () => {
       const frames = await encodeMeasurementQr(detail, n)
       const received = await decodeMeasurementQr(frames)
       expect(received).toStrictEqual({ ...aggregateSnapshot, formatVersion: 1 })
+      expect(received).toMatchObject({ revision: 3, intervalMinutes: n, totalIn, totalOut })
+      expect(received.intervals).toHaveLength((hours * 60) / n + 1)
+      expect(received.intervals.reduce((ms, row) => ms + row.observedMs, 0)).toBe(observedMs)
+      expect(received.intervals.reduce((ms, row) => ms + row.measuredMs, 0)).toBe(hours * 3_600_000)
       for (const field of ['in', 'out', 'measuredMs', 'observedMs'] as const) {
         expect(received.intervals.reduce((sum, row) => sum + row[field], 0)).toBe(
           saved.minutes.reduce((sum, row) => sum + row[field], 0),
