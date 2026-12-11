@@ -1,6 +1,20 @@
 import type { MeasurementHistoryDetail } from '@/types/measurementHistory'
 import type { MinuteRow } from '@/types/minuteAggregation'
 
+export const deviceFixtureHours = [1, 4, 8, 24] as const
+export type DeviceFixtureHours = (typeof deviceFixtureHours)[number]
+
+export function deviceQrHistory(hours: DeviceFixtureHours): MeasurementHistoryDetail {
+  const detail = qrHistory(hours)
+  if (hours === 4) return detail
+
+  const sessionId = `${detail.session.sessionId}-${hours}h`
+  return {
+    session: { ...detail.session, sessionId },
+    minutes: detail.minutes.map((row) => ({ ...row, sessionId })),
+  }
+}
+
 /** Repeatable counts and observation gaps, including partial first/last minutes. */
 export function qrHistory(
   hours: number,
