@@ -92,6 +92,8 @@
 
 ## 実装時の受入試験
 
+2026年12月11日に利用者が実施した手動チェックリストの結果と、以下の計画から総合検証へ引き継ぐ項目は、[Phase D-6 実機検証記録](../testing/phase-d-6-real-device-validation-2026-12.md)を参照。
+
 ### Unit Testとブラウザ自動試験
 
 現行の[履歴ストレージ](../../src/__tests__/measurementHistory.spec.ts)はキー構造・並行更新・quota・abort・未知版・versionchangeを、[自動保存](../../src/__tests__/measurementAutosave.spec.ts)はロック・最終保存再試行と中断復元を試験している。[履歴画面](../../src/__tests__/MeasurementHistoryViewer.spec.ts)、[QRコーデック](../../src/__tests__/measurementQrCodec.spec.ts)、[フレーム収集](../../src/__tests__/measurementQrCollection.spec.ts)、[受信画面](../../src/__tests__/MeasurementQrReceive.spec.ts)も回帰対象とする。
