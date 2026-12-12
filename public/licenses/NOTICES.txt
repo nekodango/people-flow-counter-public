@@ -12,11 +12,12 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-Vue 3.5.41
+Vue 3.5.42
 ==========
 
 vue, @vue/reactivity, @vue/runtime-core, @vue/runtime-dom, @vue/shared
 https://github.com/vuejs/core
+Upstream repository LICENSE: Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors
 Runtime module headers: (c) 2018-present Yuxi (Evan) You and Vue contributors
 
 The MIT License (MIT)
@@ -47,6 +48,7 @@ Vue I18n / Intlify 11.4.27
 
 vue-i18n, @intlify/core-base, @intlify/message-compiler, @intlify/shared
 https://github.com/intlify/vue-i18n
+Upstream repository LICENSE: Copyright (c) 2016 kazuya kawaguchi
 Module headers: (c) 2026 kazuya kawaguchi
 @intlify/shared also credits utilities by Evan You, modified by kazuya kawaguchi,
 and event-emitter code from mitt by Jason Miller (https://github.com/developit/mitt).
@@ -418,7 +420,7 @@ Tyche-i — Samuel Neves and Filipe Araujo
 Code emitted by the build tools
 ===============================
 
-Vite 8.2.2 — module preload helpers — https://github.com/vitejs/vite
+Vite 8.2.4 — module preload helpers — https://github.com/vitejs/vite
 # Vite core license
 Vite is released under the MIT license:
 
@@ -562,6 +564,13 @@ LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
 OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
+
+QR export and scanning in test builds
+=====================================
+
+Only builds using mode autosave-test with VITE_MEASUREMENT_AUTOSAVE=true
+include the following two libraries. Production builds include these notices
+without the QR code generation or scanning software.
 
 qrcode-generator 2.0.4 (autosave-test QR export)
 ================================================
