@@ -26,7 +26,7 @@
     "@tensorflow/tfjs-backend-webgl": "4.22.0",
     "@tensorflow/tfjs-converter": "4.22.0",
     "@tensorflow/tfjs-core": "4.22.0",
-    "vue": "^3.5.40",
+    "vue": "~3.5.42",
     "vue-i18n": "^11.4.27"
   },
   "devDependencies": {
