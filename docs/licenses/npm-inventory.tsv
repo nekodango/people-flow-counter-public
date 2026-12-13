@@ -208,7 +208,6 @@ node_modules/config-chain	config-chain	1.1.13	transitive	dev	MIT	MIT	Copyright (
 node_modules/convert-source-map	convert-source-map	2.0.0	transitive	dev	MIT	MIT	Copyright 2013 Thorsten Lorenz.	https://github.com/thlorenz/convert-source-map	LICENSE	none located	see scope
 node_modules/cross-spawn	cross-spawn	7.1.2	transitive	dev	MIT	MIT	Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>	https://github.com/moxystudio/node-cross-spawn	LICENSE	none located	see scope
 node_modules/css-tree	css-tree	3.2.1	transitive	dev	MIT	MIT	Copyright (C) 2016-2026 by Roman Dvornov	https://github.com/csstree/csstree	LICENSE	none located	see scope
-node_modules/cssesc	cssesc	3.0.0	transitive	dev	MIT	MIT	Copyright Mathias Bynens <https://mathiasbynens.be/>	https://github.com/mathiasbynens/cssesc	LICENSE-MIT.txt	none located	see scope
 node_modules/csstype	csstype	3.2.3	transitive	non-shipped	MIT	MIT	Copyright (c) 2017-2018 Fredrik Nicol	https://github.com/frenic/csstype	LICENSE	none located	see scope
 node_modules/data-urls	data-urls	7.0.0	transitive	dev	MIT	MIT	Copyright © Domenic Denicola <d@domenic.me>	https://github.com/jsdom/data-urls	LICENSE.txt	none located	see scope
 node_modules/debug	debug	4.4.3	transitive	dev	MIT	MIT	Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>; Copyright (c) 2018-2021 Josh Junon	https://github.com/debug-js/debug	LICENSE	none located	see scope
@@ -362,7 +361,7 @@ node_modules/picocolors	picocolors	1.1.1	transitive	non-shipped	ISC	ISC	Copyrigh
 node_modules/picomatch	picomatch	2.3.2	transitive	dev	MIT	MIT	Copyright (c) 2017-present, Jon Schlinkert.	https://github.com/micromatch/picomatch	LICENSE	none located	see scope
 node_modules/pidtree	pidtree	1.0.0	transitive	dev	MIT	MIT	Copyright (c) 2018 Simone Primarosa	https://github.com/simonepri/pidtree	license	none located	see scope
 node_modules/postcss	postcss	8.5.26	transitive	non-shipped	MIT	MIT	Copyright 2013 Andrey Sitnik <andrey@sitnik.es>	https://github.com/postcss/postcss	LICENSE	none located	see scope
-node_modules/postcss-selector-parser	postcss-selector-parser	7.1.5	transitive	dev	MIT	MIT	Copyright (c) Ben Briggs <beneb.info@gmail.com> (http://beneb.info)	https://github.com/postcss/postcss-selector-parser	LICENSE-MIT	none located	see scope
+node_modules/postcss-selector-parser	postcss-selector-parser	7.1.8	transitive	dev	MIT	MIT	Copyright (c) Ben Briggs <beneb.info@gmail.com> (http://beneb.info); cssesc: Copyright Mathias Bynens <https://mathiasbynens.be/>	https://github.com/postcss/postcss-selector-parser	LICENSE-MIT; dist/util/cssesc.js (embedded MIT)	Adapted from cssesc v3.0.0 (https://github.com/mathiasbynens/cssesc); copyright and full MIT text in file header	retain both notices if redistributed; header matches upstream src/util/cssesc.js
 node_modules/powershell-utils	powershell-utils	0.2.0	transitive	dev	MIT	MIT	Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)	https://github.com/sindresorhus/powershell-utils	license	none located	see scope
 node_modules/prelude-ls	prelude-ls	1.2.1	transitive	dev	MIT	MIT	Copyright (c) George Zahariev	https://github.com/gkz/prelude-ls	LICENSE	none located	see scope
 node_modules/prettier	prettier	3.9.5	direct-dev	dev	MIT	MIT	Copyright © James Long and contributors	https://github.com/prettier/prettier	LICENSE	THIRD-PARTY-NOTICES.md	see scope
