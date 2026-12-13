@@ -39,7 +39,7 @@ QR画像の生成には、MITの `qrcode-generator@2.0.4`（Kazuhiko Arase）を
 
 ## 間接依存・開発環境
 
-2026年12月13日、Debian 13（Linux x64）で `npm ci` を実行し、ルートを除く467ロックパス（実パッケージ名と版の組合せ446件）を照合しました。424件が導入済みで、43件は未導入の任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
+2026年12月13日、Debian 13（Linux x64）で `npm ci` を実行し、ルートを除く474ロックパス（実パッケージ名と版の組合せ453件）を照合しました。431件が導入済みで、43件は未導入の任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
 
 | 台帳の配布区分（通常の `production` 基準） | ロックパス数 | 配布時の扱い |
 |---|---:|---|
@@ -47,7 +47,7 @@ QR画像の生成には、MITの `qrcode-generator@2.0.4`（Kazuhiko Arase）を
 | `entry` | 1 | Vueの直接の入口。残る4個の実装パッケージとともに表示 |
 | `helper` | 3 | 生成ヘルパーの出所。各ツールの実行環境は配布しない |
 | `non-shipped` | 49 | 通常版のチャンクにモジュールがない依存。試験版限定のQRライブラリ2件、MediaPipe Pose、WebGPU・WASMバックエンド、型定義、コンパイラー、`@vue/server-renderer` など |
-| `dev` | 356 | ローカルの開発・テスト・ビルド依存。IndexedDBの単体テストで使う fake-indexeddb も含む。ツール自体を再配布する場合は当該パッケージと内包物の条件を確認 |
+| `dev` | 363 | ローカルの開発・テスト・ビルド依存。IndexedDBの単体テストで使う fake-indexeddb も含む。ツール自体を再配布する場合は当該パッケージと内包物の条件を確認 |
 | `optional-absent` | 43 | この環境で未導入のネイティブ依存。Darwin x64 用の3件と fsevents は以前の調査記録を保持。残り39件の個別アーカイブの著作権・NOTICEは未確認 |
 
 `build/privacyNotice.ts` はビルド時に `vue/server-renderer` の `renderToString` で `PRIVACY.md` から日英のプライバシー説明をHTMLに変換します。通常版・試験版とも、ブラウザに届くのは生成したHTMLで、`@vue/server-renderer` 本体は含まれません。
@@ -59,8 +59,11 @@ QR画像の生成には、MITの `qrcode-generator@2.0.4`（Kazuhiko Arase）を
 - `memorystream@0.3.1` はロックのライセンス宣言が空ですが、導入済みLICENSEはDmitry NizovtsevのMITです。
 - `@pkgjs/parseargs@0.11.0` のnpm宣言はMIT、同梱LICENSEはApache-2.0です。内部ファイルにはNode.js contributorsのMIT表示もあります。開発用です。このパッケージを再配布する場合は上流に適用範囲を確認してください。
 - 開発用の `postcss-selector-parser@7.1.8` は `cssesc@3.0.0` を独立した依存から外し、そのコードを改変して内包しています。npm配布物の `dist/util/cssesc.js` には、[上流ソース](https://github.com/postcss/postcss-selector-parser/blob/7.1.8/src/util/cssesc.js)と同じ Mathias Bynens の著作権表示とMITライセンス全文があります。再配布時は本体の `LICENSE-MIT` とともにこの表示を保持してください。
+- Lintで使う `eslint-scope@9.1.3` は `esrecurse@4.3.0` のコードを内包しています。独立した依存はなくなりましたが、[lib/visitor.js](https://github.com/eslint/js/blob/74c5949121d1d4d8a711711edb6635d79c4b9eb7/packages/eslint-scope/lib/visitor.js) と `dist/eslint-scope.cjs` に Copyright (C) 2014 Yusuke Suzuki <utatane.tea@gmail.com> とBSD-2-Clause全文があります。ソース再配布時は著作権表示、2条件、免責条項を保持し、バイナリ再配布時はこれらを添付文書等に掲載してください。
+- `file-entry-cache@11.1.5` と `flat-cache@6.1.23` の同梱MIT本文は © Jared Wray と記載しています。旧版（それぞれ8.0.0、4.0.1）では Roy Riojas と Jared Wray の連名でした。旧版のコードを再配布する場合は当時の表示を保持してください。
+- 開発用の `hashery@1.5.1` のブラウザ向けファイルには `hookified@1.15.1` が、`qified` 配下の `hookified@2.2.0` のブラウザ向けファイルにはBabel由来のOxcヘルパーが含まれます。いずれもこのBetaのチャンクには入りません。ツールを再配布する際のMIT表示と本文の所在は台帳に記録しています。
 - `lightningcss`／各ネイティブ版はMPL-2.0、`caniuse-lite` はCC-BY-4.0、`mdn-data` はCC0-1.0です。開発用ツールやデータ自体を同梱する際は、該当するソース提供・帰属等の条件を個別に扱います。ほかにISC、BSD-2-Clause、BSD-3-Clause、BlueOak-1.0.0、MIT-0等があります。
-- npm梱包に全文がない一部の非配布依存では標準本文を参照しています。例は `eastasianwidth@0.2.0`、`natural-compare@1.4.0`、旧 `tr46@0.0.3` です。`keyv@4.5.4` もこの梱包から版固有の完全な許諾文を確認できませんでした。開発用 `saxes@6.0.0` の上流文書には、ISCに加え組込み部分のMIT表示があります。
+- npm梱包に全文がない一部の非配布依存では標準本文を参照しています。例は `eastasianwidth@0.2.0`、`natural-compare@1.4.0`、旧 `tr46@0.0.3` です。旧 `keyv@4.5.4` の調査ではnpm梱包から版固有の完全な許諾文を確認できませんでした。現行の開発用 `keyv@5.6.0` では同梱の `LICENSE` にMIT全文と Luke Childs（2017–2021）、Jared Wray（2021–2022）の著作権表示を確認しました。開発用 `saxes@6.0.0` の上流文書には、ISCに加え組込み部分のMIT表示があります。
 
 ## 素材とソース履歴
 
