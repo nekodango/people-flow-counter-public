@@ -1,0 +1,65 @@
+name: Dependency Security Monitor
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 実行モード
+        required: true
+        default: audit
+        type: choice
+        options:
+          - audit
+          - notification-test
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    name: ${{ inputs.mode == 'notification-test' && '通知テスト（意図的な失敗）' || '依存監査' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require a manual run from the original main
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -eu
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_REPOSITORY" == nekodango/people-flow-counter-public ]]
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$MODE" == audit || "$MODE" == notification-test ]]
+
+      - name: Check out only the monitor at the dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: /.github/security/monitor/
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+
+      - name: Check the monitor offline
+        if: inputs.mode == 'audit'
+        run: |
+          node --test --test-isolation=none .github/security/monitor/compare-checks.mjs
+          node --test --test-isolation=none .github/security/monitor/run-checks.mjs
+
+      - name: Run selected mode
+        id: monitor
+        env:
+          MODE: ${{ inputs.mode }}
+          GH_TOKEN: ${{ inputs.mode == 'audit' && github.token || '' }}
+        run: node .github/security/monitor/run.mjs
+
+      - name: Report startup failure
+        if: failure() && steps.monitor.outputs.reported != 'true'
+        run: |
+          echo '## E 監視の起動または結果記録に失敗' >> "$GITHUB_STEP_SUMMARY"
+          echo '監査完了数は不明です。実行元、環境、独立テスト、ログを確認して再実行してください。' >> "$GITHUB_STEP_SUMMARY"
