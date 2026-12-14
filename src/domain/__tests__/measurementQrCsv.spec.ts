@@ -37,7 +37,7 @@ function sample(seconds = 1, start = '2026-12-08T14:00:00Z', zone = 'UTC'): Tran
   }
 }
 
-function header({ intervals, ...fields }: Transfer): QrImportHeader {
+function header({ intervals, ...fields }: Transfer, index = 0): QrImportHeader {
   return {
     ...fields,
     intervalCount: intervals.length,
@@ -45,7 +45,7 @@ function header({ intervals, ...fields }: Transfer): QrImportHeader {
     recordSchemaVersion: 1,
     receivedAt: 100,
     savedAt: 200,
-    entryId: '12345678-1234-4000-8000-000000000000',
+    entryId: '12345678-1234-4000-8000-' + String(index).padStart(12, '0'),
   }
 }
 
@@ -521,3 +521,167 @@ it('does not retain a mutable transfer between append and finish', async () => {
   const text = Buffer.concat(writer.finish().chunks).toString('utf8')
   expect(text).toBe((await readBack('intervals', [before])).text)
 })
+
+// Aligned one-minute intervals starting at 09:00 in Tokyo on December 9.
+function minuteTransfer(sessionId: string, counts: [number, number][]): Transfer {
+  const startedAt = Date.parse('2026-12-09T00:00:00Z')
+  const endedAt = startedAt + counts.length * 60_000
+  return {
+    sessionId,
+    startedAt,
+    endedAt,
+    checkpointAt: endedAt,
+    timeZone: 'Asia/Tokyo',
+    formatVersion: 1,
+    revision: 3,
+    status: 'completed',
+    endReason: 'user-finish',
+    intervalMinutes: 1,
+    totalIn: counts.reduce((sum, [incoming]) => sum + incoming, 0),
+    totalOut: counts.reduce((sum, [, outgoing]) => sum + outgoing, 0),
+    intervals: counts.map(([incoming, outgoing], i) => ({
+      startUtcMs: startedAt + i * 60_000,
+      endUtcMs: startedAt + (i + 1) * 60_000,
+      localStart: '2026-12-09T09:' + String(i).padStart(2, '0'),
+      utcOffset: '+09:00',
+      measuredMs: 60_000,
+      observedMs: 60_000,
+      in: incoming,
+      out: outgoing,
+    })),
+  }
+}
+
+it('keeps the right minute counts per gate even with identical measurement totals', async () => {
+  const a = minuteTransfer('test-gate-a', [
+    [3, 0],
+    [0, 2],
+  ])
+  const b = minuteTransfer('test-gate-b', [
+    [0, 2],
+    [3, 0],
+  ])
+  // SHA-256 of the quoted IDs, calculated independently with Python hashlib.
+  const keyA = 'sid_9433ac78689412dbe92d992a91206dbf1c4e9f4b5f8d866b277f5a40994df124'
+  const keyB = 'sid_7edaa41c7534a4b0b801987ab09c56317e5b32eb6f8e9ff8dc21df6ccd69a964'
+  const summary = await readBack('sessions', [a, b])
+  const detail = await readBack('intervals', [a, b])
+  const reversedSummary = await readBack('sessions', [b, a])
+  const reversedDetail = await readBack('intervals', [b, a])
+  expect(Buffer.concat(reversedSummary.chunks)).toEqual(Buffer.concat(summary.chunks))
+  expect(Buffer.concat(reversedDetail.chunks)).toEqual(Buffer.concat(detail.chunks))
+  const totals = { session_in: '3', session_out: '2', session_total: '5' }
+  expect(summary.data).toMatchObject([
+    { record_no: '1', session_key: keyB, ...totals },
+    { record_no: '2', session_key: keyA, ...totals },
+  ])
+  const first = '2026-12-09T00:00:00.000Z'
+  const second = '2026-12-09T00:01:00.000Z'
+  const aRows = [
+    { session_key: keyA, start_utc: first, in_count: '3', out_count: '0' },
+    { session_key: keyA, start_utc: second, in_count: '0', out_count: '2' },
+  ]
+  expect(detail.data).toMatchObject([
+    { record_no: '1', session_key: keyB, start_utc: first, in_count: '0', out_count: '2' },
+    { record_no: '1', session_key: keyB, start_utc: second, in_count: '3', out_count: '0' },
+    ...aRows.map((row) => ({ ...row, record_no: '2' })),
+  ])
+  expect((await readBack('sessions', [a])).data).toMatchObject([
+    { record_no: '1', session_key: keyA, ...totals },
+  ])
+  expect((await readBack('intervals', [a])).data).toMatchObject(
+    aRows.map((row) => ({ ...row, record_no: '1' })),
+  )
+})
+
+describe.each([
+  ['sessions', 2],
+  ['intervals', 1],
+  ['intervals', 2],
+] as const)('%s across %i measurement(s)', (format, records) => {
+  it.each([
+    [499_999_999_999_999, false],
+    [500_000_000_000_000, true],
+    [500_000_000_000_001, true],
+  ] as const)('checks cumulative precision when the second row contributes %i', async (n, warn) => {
+    const first: [number, number] = [500_000_000_000_000, 0]
+    for (const second of [
+      [n, 0],
+      [0, n],
+    ] as [number, number][]) {
+      const inputs =
+        records === 1
+          ? [minuteTransfer('both', [first, second])]
+          : [minuteTransfer('one', [first]), minuteTransfer('two', [second])]
+      const writer = await prepareQrCsv(format, inputs.map(header))
+      expect(writer.progress().hasLongIntegers).toBe(false)
+      for (const { header: h, recordNo } of writer.records) {
+        writer.append(inputs.find((t) => t.sessionId === h.sessionId)!)
+        expect(writer.progress().hasLongIntegers).toBe(recordNo === records && warn)
+      }
+      expect(writer.progress()).toMatchObject({ rows: 2, hasLongIntegers: warn })
+      expect(writer.finish().hasLongIntegers).toBe(warn)
+    }
+  })
+})
+
+it('ignores cumulative revisions and keeps a warning after later small rows', async () => {
+  for (const format of ['sessions', 'intervals'] as const) {
+    const inputs = [1, 2, 3, 4].map((seconds) => {
+      const t = sample(seconds)
+      const incoming = seconds === 4 ? 1 : 400_000_000_000_000
+      return {
+        ...t,
+        sessionId: String(seconds),
+        revision: 600_000_000_000_000,
+        totalIn: incoming,
+        totalOut: 0,
+        intervals: [{ ...t.intervals[0]!, in: incoming, out: 0 }],
+      }
+    })
+    const writer = await prepareQrCsv(format, inputs.map(header))
+    for (const { header: h, recordNo } of writer.records) {
+      const t = inputs.find((input) => input.sessionId === h.sessionId)!
+      writer.append(t)
+      expect(writer.progress().hasLongIntegers).toBe(recordNo >= 3)
+    }
+    expect(writer.finish().hasLongIntegers).toBe(true)
+  }
+})
+
+it('rejects extra stored fields before restoring QR data', () => {
+  const t = sample()
+  const h = header(t)
+  const details = {
+    recordSchemaVersion: 1 as const,
+    sessionId: t.sessionId,
+    entryId: h.entryId,
+    intervals: t.intervals,
+  }
+  const extraHeader = { ...h, extra: 'unexpected' }
+  const extraDetails = { ...details, extra: 'unexpected' }
+  const extraRow = { ...t.intervals[0]!, extra: 'unexpected' }
+  expect(() => restoreQrImport(t.sessionId, extraHeader, details)).toThrow(
+    'Unexpected header fields',
+  )
+  expect(() => restoreQrImport(t.sessionId, h, extraDetails)).toThrow('Inconsistent QR details')
+  expect(() => restoreQrImport(t.sessionId, h, { ...details, intervals: [extraRow] })).toThrow(
+    'Unexpected interval fields',
+  )
+})
+
+it.each(['sessions', 'intervals'] as const)(
+  'projects only allowed fields on direct %s append',
+  async (format) => {
+    const t = sample()
+    const input = {
+      ...t,
+      note: '=extra,"\r\n',
+      intervals: [{ ...t.intervals[0]!, location: '＋extra' }],
+    }
+    const writer = await prepareQrCsv(format, [header(t)])
+    writer.append(input)
+    const clean = await readBack(format, [t])
+    expect(Buffer.concat(writer.finish().chunks)).toEqual(Buffer.concat(clean.chunks))
+  },
+)

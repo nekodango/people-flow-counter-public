@@ -1,5 +1,6 @@
 import { checkQrHeader, copyQrTransfer } from './measurementQrImport'
 import { validateMeasurementSessionId } from './measurementValidation'
+import type { MeasurementInterval } from '@/types/measurementIntervalAggregation'
 import type { MeasurementQrTransferV1 } from '@/types/measurementQr'
 import type { QrImportHeader } from '@/types/measurementQrImport'
 
@@ -60,6 +61,8 @@ function utc(ms: number) {
 }
 
 type Cell = string | number | bigint
+type Metrics = Pick<MeasurementInterval, 'in' | 'out' | 'measuredMs' | 'observedMs'>
+const longInteger = 1_000_000_000_000_000n
 
 // CSV syntax is separate from the column allowlist. No free text is a v1 column.
 function escapeCell(cell: Cell) {
@@ -122,7 +125,7 @@ function writeRecord(
   format: QrCsvFormat,
   plan: RecordPlan,
   input: MeasurementQrTransferV1,
-  emit: (row: Cell[]) => void,
+  emit: (columns: Cell[], metrics: Metrics) => void,
 ) {
   // Reuse the D-6 validation boundary for one transfer at a time, including summary exports.
   const { intervals, ...fields } = copyQrTransfer(input)
@@ -155,33 +158,28 @@ function writeRecord(
     measured += row.measuredMs
     observed += row.observedMs
     if (format === 'intervals') {
-      emit([
-        ...prefix,
-        i + 1,
-        row.localStart.slice(0, 10),
-        Number(row.localStart.slice(11, 13)),
-        row.localStart,
-        'UTC' + row.utcOffset,
-        utc(row.startUtcMs),
-        utc(row.endUtcMs),
-        row.in,
-        row.out,
-        BigInt(row.in) + BigInt(row.out),
-        row.measuredMs,
-        row.observedMs,
-      ])
+      emit(
+        [
+          ...prefix,
+          i + 1,
+          row.localStart.slice(0, 10),
+          Number(row.localStart.slice(11, 13)),
+          row.localStart,
+          'UTC' + row.utcOffset,
+          utc(row.startUtcMs),
+          utc(row.endUtcMs),
+        ],
+        row,
+      )
     }
   }
   if (format === 'sessions') {
-    emit([
-      ...prefix,
-      intervals.length,
-      fields.totalIn,
-      fields.totalOut,
-      BigInt(fields.totalIn) + BigInt(fields.totalOut),
-      measured,
-      observed,
-    ])
+    emit([...prefix, intervals.length], {
+      in: fields.totalIn,
+      out: fields.totalOut,
+      measuredMs: measured,
+      observedMs: observed,
+    })
   }
 }
 
@@ -201,6 +199,8 @@ function createWriter(
   let bytes = 3
   let rows = 0
   let next = 0
+  let passages = 0n
+  let measured = 0n
   let hasLongIntegers = false
   let closed = false
 
@@ -218,12 +218,22 @@ function createWriter(
   }
   line(headers[format])
 
-  function emit(row: Cell[]) {
+  function emit(columns: Cell[], metrics: Metrics) {
     if (rows >= maxRows) throw new QrCsvError('row-limit')
-    if (row.some((cell) => typeof cell !== 'string' && cell >= 1_000_000_000_000_000))
-      hasLongIntegers = true
+    const total = BigInt(metrics.in) + BigInt(metrics.out)
+    const row = [...columns, metrics.in, metrics.out, total, metrics.measuredMs, metrics.observedMs]
     line(row.map(escapeCell).join(','))
     rows++
+
+    // Only count emitted rows. Nonnegative passages bound each direction, and
+    // measured ms bound both observed ms and the number of positive-length intervals.
+    if (hasLongIntegers) return
+    passages += total
+    measured += BigInt(metrics.measuredMs)
+    hasLongIntegers =
+      passages >= longInteger ||
+      measured >= longInteger ||
+      row.some((cell) => typeof cell !== 'string' && cell >= longInteger)
   }
 
   const zeroIntervalRecords = Object.freeze(
