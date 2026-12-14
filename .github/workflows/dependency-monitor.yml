@@ -1,6 +1,9 @@
 name: Dependency Security Monitor
 
 on:
+  schedule:
+    - cron: '17 7 * * 6'
+      timezone: 'Asia/Tokyo'
   workflow_dispatch:
     inputs:
       mode:
@@ -17,21 +20,33 @@ permissions:
 
 jobs:
   monitor:
-    name: ${{ inputs.mode == 'notification-test' && '通知テスト（意図的な失敗）' || '依存監査' }}
+    name: ${{ github.event_name == 'schedule' && '定期依存監査' || inputs.mode == 'notification-test' && '通知テスト（意図的な失敗）' || '手動依存監査' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Require a manual run from the original main
+      - name: Validate the trigger on the original main
+        id: trigger
         env:
-          MODE: ${{ inputs.mode }}
+          REQUESTED_MODE: ${{ inputs.mode }}
         run: |
           set -eu
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
           [[ "$GITHUB_REPOSITORY" == nekodango/people-flow-counter-public ]]
           [[ "$GITHUB_REF" == refs/heads/main ]]
-          [[ "$MODE" == audit || "$MODE" == notification-test ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ [1-9a-f] ]]
+          case "$GITHUB_EVENT_NAME" in
+            schedule)
+              [[ -z "$REQUESTED_MODE" || "$REQUESTED_MODE" == audit ]]
+              mode=audit
+              ;;
+            workflow_dispatch)
+              [[ "$REQUESTED_MODE" == audit || "$REQUESTED_MODE" == notification-test ]]
+              mode="$REQUESTED_MODE"
+              ;;
+            *) exit 1 ;;
+          esac
+          printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
 
-      - name: Check out only the monitor at the dispatch commit
+      - name: Check out only the monitor at the event commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -46,7 +61,7 @@ jobs:
           package-manager-cache: false
 
       - name: Check the monitor offline
-        if: inputs.mode == 'audit'
+        if: steps.trigger.outputs.mode == 'audit'
         run: |
           node --test --test-isolation=none .github/security/monitor/compare-checks.mjs
           node --test --test-isolation=none .github/security/monitor/run-checks.mjs
@@ -54,8 +69,8 @@ jobs:
       - name: Run selected mode
         id: monitor
         env:
-          MODE: ${{ inputs.mode }}
-          GH_TOKEN: ${{ inputs.mode == 'audit' && github.token || '' }}
+          MODE: ${{ steps.trigger.outputs.mode }}
+          GH_TOKEN: ${{ steps.trigger.outputs.mode == 'audit' && github.token || '' }}
         run: node .github/security/monitor/run.mjs
 
       - name: Report startup failure

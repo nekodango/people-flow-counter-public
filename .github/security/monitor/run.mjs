@@ -1,4 +1,4 @@
-// Manual GitHub Actions entry point. Only the dispatch commit supplies code.
+// Only the main commit selected by the event supplies monitor code.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -306,7 +306,7 @@ function baselineText() {
 const notification =
   '## 【通知テスト】\n\nGitHub Actionsの失敗通知経路を確認するための意図的な失敗です。実際の脆弱性検出及び依存監査は行っていません。\n'
 const refused =
-  '## E 実行条件が不正です\n\n監査未実施。元のリポジトリの main から手動で起動してください。\n'
+  '## E 実行条件が不正です\n\n監査未実施。実行元のリポジトリ、main、イベント、モードを確認してください。\n'
 
 // Dependencies here are test seams, never workflow inputs.
 export async function monitor(
@@ -322,12 +322,17 @@ export async function monitor(
   } = {},
 ) {
   const { mode, sha } = context
+  const scheduled = context.event === 'schedule'
+  // A schedule has no dispatch inputs. Only manual runs may request a notification test.
+  const validMode = scheduled
+    ? mode === undefined || mode === 'audit'
+    : context.event === 'workflow_dispatch' && ['audit', 'notification-test'].includes(mode)
   if (
     context.repository !== repository ||
     context.ref !== 'refs/heads/main' ||
-    context.event !== 'workflow_dispatch' ||
     !oid(sha) ||
-    !['audit', 'notification-test'].includes(mode)
+    /^0+$/.test(sha) ||
+    !validMode
   )
     return { exitCode: 1, summary: refused }
   if (mode === 'notification-test') return { exitCode: 1, summary: notification }
@@ -402,7 +407,7 @@ export async function monitor(
   }
   const grades = ['D', 'E', 'C', 'B'].filter((g) => rows.some((row) => row.grades.includes(g)))
   if (!grades.length) grades.push('A')
-  const view = { rows, grades, commits, runtime, now, base, inputs }
+  const view = { rows, grades, commits, runtime, now, base, inputs, scheduled }
   return { exitCode: result.failed ? 1 : 0, grades, rows, summary: render(view) }
 }
 
@@ -459,7 +464,7 @@ function describe(f, packages) {
   )
 }
 
-function render({ rows, grades, commits, runtime, now, base, inputs }) {
+function render({ rows, grades, commits, runtime, now, base, inputs, scheduled }) {
   const incomplete = grades.includes('E')
   const completed = rows.filter((r) => r.counts).length
   const jst = new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 19).replace('T', ' ')
@@ -468,6 +473,8 @@ function render({ rows, grades, commits, runtime, now, base, inputs }) {
     grades[0] === 'A' ? '管理者の追加対応なし' : '**管理者の確認が必要です**',
     '',
     '最優先　' + actions[grades[0]],
+    '',
+    scheduled ? '実行方式　定期実行（schedule）' : '実行方式　手動実行（workflow_dispatch）',
   ]
   if (incomplete)
     lines.push(

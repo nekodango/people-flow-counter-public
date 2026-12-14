@@ -644,3 +644,159 @@ test('a changed fix and new development advisory are actionable without printing
   assert.match(out.summary, /minimatch@9.0.9/)
   assert.doesNotMatch(out.summary, /SYNTHETIC/)
 })
+
+// Scheduled runs have no dispatch inputs. The workflow passes the validated
+// audit mode explicitly, but a caller cannot select a notification test here.
+const scheduled = (change, options) => simulate(change, options, { event: 'schedule' })
+
+test('schedule with no input and explicit audit produce the same four results', async () => {
+  const noInput = await simulate(undefined, {}, { event: 'schedule', mode: undefined })
+  const weekly = await scheduled()
+  const manual = await simulate()
+  expect(weekly, 'A')
+  assert.deepEqual(noInput, weekly)
+  assert.deepEqual(weekly.rows, manual.rows)
+  assert.match(weekly.summary, /監査完了 4\/4/)
+  assert.match(weekly.summary, /実行方式　定期実行（schedule）/)
+  assert.doesNotMatch(weekly.summary, /通知テスト|workflow_dispatch/)
+  assert.match(manual.summary, /実行方式　手動実行（workflow_dispatch）/)
+  assert.doesNotMatch(manual.summary, /定期実行/)
+})
+
+test('schedule authenticates one staging lookup and uses both fixed commits', async () => {
+  const seen = []
+  const token = 'synthetic-token'
+  const api = github(token, async (url, options) => {
+    assert.ok(url.endsWith('/git/ref/heads/staging'))
+    assert.equal(options.headers.Authorization, 'Bearer ' + token)
+    seen.push('ref')
+    return Response.json(ref)
+  })
+  const out = await scheduled(undefined, {
+    api,
+    load: async (_, sha) => {
+      seen.push(sha)
+      return fixture(branchOf(sha)).source
+    },
+  })
+  expect(out, 'A')
+  assert.deepEqual(seen, ['ref', context.sha, stage])
+  assert.ok(!out.summary.includes(token))
+})
+
+test('invalid triggers are rejected before any I/O, including scheduled notification tests', async () => {
+  let calls = 0
+  const forbidden = () => calls++
+  for (const bad of [
+    { event: 'schedule', mode: 'notification-test' },
+    { event: 'schedule', mode: poison },
+    { event: 'schedule', ref: 'refs/heads/staging' },
+    { event: 'schedule', ref: 'refs/tags/main' },
+    { event: 'schedule', repository: 'other/fork' },
+    { event: 'schedule', sha: 'main' },
+    { event: 'schedule', sha: '0'.repeat(40) },
+    { event: 'push' },
+    { event: 'pull_request' },
+    { event: 'workflow_run' },
+    { mode: '' },
+    { mode: undefined },
+    { mode: 'AUDIT' },
+  ]) {
+    const out = await simulate(
+      undefined,
+      {
+        api: forbidden,
+        getNpm: forbidden,
+        readBaseline: forbidden,
+        load: forbidden,
+        audit: forbidden,
+      },
+      bad,
+    )
+    assert.equal(out.exitCode, 1)
+    assert.match(out.summary, /監査未実施/)
+    assert.doesNotMatch(out.summary, /通知テスト|SYNTHETIC/)
+  }
+  assert.equal(calls, 0)
+})
+
+test('schedule passes improvement and fails changes or severe findings', async () => {
+  expect(await scheduled(clear), 'B')
+  expect(await scheduled(undefined, { getNpm: () => '99.0.0' }), 'C')
+  expect(
+    await scheduled((run, _, scope) => {
+      if (scope === 'all') high(run)
+    }),
+    'D',
+  )
+})
+
+test('scheduled registry failure preserves separate severity and provisional improvement', async () => {
+  for (const [change, grades] of [
+    [high, ['D', 'E']],
+    [fewer, ['E', 'B']],
+  ]) {
+    const out = await scheduled((run, branch, scope) => {
+      if (scope !== 'all') return
+      if (branch === 'main') run.error = 'レジストリ通信失敗'
+      else change(run)
+    })
+    expect(out, ...grades)
+    assert.match(out.summary, /監査完了 3\/4/)
+    assert.match(out.summary, /監査不完全/)
+    assert.match(out.summary, /レジストリ通信失敗/)
+    assert.doesNotMatch(out.summary, /基準更新の要否/)
+  }
+})
+
+test('schedule holds changed definitions and blocks all submissions on a bad baseline', async () => {
+  const sent = []
+  const record = (_, branch) => sent.push(branch)
+  const held = await scheduled(record, {
+    load: async (_, sha) => (sha === stage ? { changed: true } : fixture('main').source),
+  })
+  expect(held, 'E', 'C')
+  assert.match(held.summary, /未実施\|E＋C\|—/)
+  const blocked = await scheduled(record, { readBaseline: () => JSON.stringify(baseline) })
+  expect(blocked, 'E')
+  assert.match(blocked.summary, /ハッシュ不一致/)
+  assert.match(blocked.summary, /監査完了 0\/4/)
+  assert.deepEqual(sent, ['main', 'main'])
+})
+
+const at = (instant) => scheduled(undefined, { now: new Date(instant) })
+test('R06 follows the JST boundary and actual start time, including a delayed run', async () => {
+  const first = await at('2026-12-18T22:17:00Z')
+  expect(first, 'A')
+  assert.match(first.summary, /2026-12-19 07:17:00 JST/)
+  assert.deepEqual(
+    first.rows.map((r) => r.notices.map((n) => n.days)),
+    [[7], [], [7], []],
+  )
+  expect(await at('2026-12-25T14:59:59Z'), 'A')
+  const due = await at('2026-12-25T15:00:00Z')
+  assert.deepEqual(
+    due.rows.map((r) => r.grade),
+    ['C', 'A', 'C', 'A'],
+  )
+  const late = await at('2026-12-26T16:00:00Z')
+  expect(late, 'C')
+  assert.match(late.summary, /1日超過/)
+})
+
+test('R09 reminders and deadline remain independent of the overdue R06', async () => {
+  const soon = await at('2027-01-03T15:00:00Z')
+  assert.deepEqual(
+    soon.rows.map((r) => r.grade),
+    ['C', 'A', 'C', 'A'],
+  )
+  for (const row of soon.rows)
+    assert.deepEqual(row.notices, [{ id: 'R09', deadline: '2027-01-11', days: 7 }])
+  const saturday = await at('2027-01-08T22:17:00Z')
+  assert.ok(saturday.rows.every((r) => r.notices[0].days === 2))
+  const due = await at('2027-01-10T15:00:00Z')
+  expect(due, 'C')
+  assert.ok(due.rows.every((r) => r.findings.some((f) => f.id === 'R09' && f.days === 0)))
+  const next = await at('2027-01-15T22:17:00Z')
+  assert.ok(next.rows.every((r) => r.findings.some((f) => f.id === 'R09' && f.days === -5)))
+})
