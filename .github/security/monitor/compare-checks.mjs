@@ -252,7 +252,9 @@ scenario(
   'wider direct range',
   'C',
   (b) => {
-    findings(b).glob.via[1].range = '>=7.0.0 <13.0.7'
+    const wider = findings(b).glob.via[1]
+    wider.range = '>=7.0.0 <13.0.7'
+    b.production.audit.vulnerabilities.glob.via.push(structuredClone(wider))
   },
   'affected-added',
 )
@@ -311,7 +313,13 @@ scenario(
   'fewer affected development paths',
   'B',
   (b) => {
-    findings(b).minimatch.nodes.shift()
+    b.lockfile.packages[mm1].version = '11.0.8'
+    const v = findings(b)
+    v.minimatch.nodes.shift()
+    v.minimatch.effects.shift()
+    delete v.editorconfig
+    v[beautify].via.shift()
+    recalculate(b.all)
   },
   'affected-removed',
 )
@@ -335,7 +343,13 @@ scenario(
   'new indirect link',
   'C',
   (b) => {
+    const path = 'node_modules/js-beautify/node_modules/minimatch'
+    b.lockfile.packages['node_modules/js-beautify'].dependencies.minimatch = '9.0.9'
+    b.lockfile.packages[path] = { version: '9.0.9' }
+    for (const run of [b.all, b.production]) run.audit.metadata.dependencies.total++
+    findings(b).minimatch.nodes.push(path)
     findings(b)[beautify].via.push('minimatch')
+    findings(b).minimatch.effects.push(beautify)
   },
   'via-added',
 )
@@ -397,6 +411,7 @@ test('manual review date gives only a development reminder', () => {
 
 test('only production remains on the development deadline', () => {
   const s = sample(due6)
+  s.branches.main.lockfile.packages[glob].version = '14.0.6'
   s.branches.main.all = report(true)
   const out = one(s)
   assert.equal(out.grade, 'B')
@@ -465,8 +480,16 @@ test('preserve independent branch and command outcomes', () => {
 test('same GHSA count, path replaced', () => {
   const s = sample()
   const b = s.branches.main
-  addPath(b)
-  findings(b).glob.nodes.splice(1, 1)
+  const packages = b.lockfile.packages
+  for (const [key, old] of [
+    ['glob', glob],
+    ['minimatch', mm2],
+  ]) {
+    const path = 'node_modules/js-beautify/' + old
+    packages[path] = packages[old]
+    delete packages[old]
+    findings(b)[key].nodes[1] = path
+  }
   const output = one(s)
   assert.deepEqual(output.grades, ['C', 'B'])
   assert.ok(output.findings.some((f) => f.reason === 'affected-added'))
@@ -712,4 +735,278 @@ test('missing caller context is never accepted', () => {
   const s = sample()
   delete s.branches.main.lockBlob
   assert.equal(one(s).grade, 'E')
+})
+
+function assertAnomaly(output, reason) {
+  assert.deepEqual(output.grades, ['E'])
+  assert.equal(output.failed, true)
+  assert.equal(output.baselineReviewRequired, false)
+  assert.ok(output.findings.some((f) => f.reason === reason))
+}
+
+for (const branch of ['main', 'staging']) {
+  for (const scope of ['all', 'production']) {
+    test(branch + ' missing shared advisory in ' + scope, () => {
+      const s = sample()
+      clear(s.branches[branch][scope])
+      const result = compareRun(s)
+      assert.deepEqual(result.grades, ['E'])
+      assert.equal(result.failed, true)
+      assert.equal(result.baselineReviewRequired, false)
+      for (const part of result.branches) {
+        if (part.branch === branch) {
+          for (const out of part.scopes) assertAnomaly(out, 'scope-conflict')
+        } else assert.equal(part.grade, 'A')
+      }
+    })
+  }
+}
+
+test('production resolution leaves the same advisory on the development glob only', () => {
+  const s = sample()
+  const b = s.branches.main
+  const v = findings(b)
+  b.lockfile.packages[prodGlob].version = '14.0.6'
+  v.glob.nodes.shift()
+  v.glob.effects.shift()
+  delete v.rimraf
+  delete v[pose]
+  recalculate(b.all)
+  clear(b.production)
+  const result = compareRun(s)
+  assert.deepEqual(result.grades, ['B'])
+  assert.equal(result.baselineReviewRequired, true)
+  assert.ok(
+    result.branches[0].scopes[0].findings.some(
+      (f) =>
+        f.reason === 'affected-removed' && f.item === prodGlob && f.id === 'GHSA-c6wh-w8c3-cv3g',
+    ),
+  )
+})
+
+test('omit dev preserves devOptional and allows development-only hits', () => {
+  const s = sample()
+  const p = s.branches.main.lockfile.packages
+  p[prodGlob].devOptional = true
+  p[glob].dev = true
+  assert.deepEqual(compareRun(s).grades, ['A'])
+})
+
+test('production cannot substitute a development path for the nested glob', () => {
+  const s = sample()
+  s.branches.main.production.audit.vulnerabilities.glob.nodes = [glob]
+  assertAnomaly(one(s, 'production'), 'node')
+})
+
+test('one missing instance among two affected production paths', () => {
+  const s = sample()
+  const b = s.branches.main
+  const path = 'node_modules/' + pose + '/node_modules/glob'
+  b.lockfile.packages['node_modules/' + pose].dependencies.glob = '7.2.3'
+  b.lockfile.packages[path] = { version: '7.2.3' }
+  for (const run of [b.all, b.production]) run.audit.metadata.dependencies.total++
+  findings(b).glob.nodes.push(path)
+  assertAnomaly(one(s, 'production'), 'missing-affected-node')
+  const incomplete = compareRun(s)
+  assert.equal(incomplete.grade, 'E')
+  assert.equal(incomplete.baselineReviewRequired, false)
+  b.production.audit.vulnerabilities.glob.nodes.push(path)
+  assert.deepEqual(compareRun(s).grades, ['C'])
+})
+
+for (const key of ['severity', 'range']) {
+  test('shared advisory disagrees on ' + key, () => {
+    const s = sample()
+    const run = s.branches.main.production
+    const g = run.audit.vulnerabilities.glob
+    if (key === 'severity') g.via[0].severity = g.severity = 'low'
+    else g.via[0].range = '<=14.0.4'
+    recalculate(run)
+    const out = compareRun(s)
+    assert.equal(out.grade, 'E')
+    assert.equal(out.baselineReviewRequired, false)
+    for (const o of out.branches[0].scopes)
+      assert.ok(o.findings.some((f) => f.reason === 'scope-conflict'))
+  })
+}
+
+test('a scope conflict preserves a separate critical signal and a valid improvement', () => {
+  const s = sample()
+  clear(s.branches.main.production)
+  const b = s.branches.staging
+  extra(b, 'critical')
+  findings(b).glob.via.splice(1, 1)
+  const out = compareRun(s)
+  assert.deepEqual(out.grades, ['D', 'E', 'B'])
+  assert.equal(out.grade, 'D')
+  assert.deepEqual(
+    out.branches.map((b) => b.grades),
+    [['E'], ['D', 'B']],
+  )
+  assert.equal(out.branches[0].baselineReviewRequired, false)
+  assert.equal(out.branches[1].baselineReviewRequired, true)
+})
+
+for (const [label, change, reason] of [
+  ['missing via', (v) => v[beautify].via.pop(), 'missing-via'],
+  ['missing effect', (v) => v.glob.effects.pop(), 'missing-effect'],
+  ['unknown via', (v) => v[beautify].via.push('unknown'), 'indirect'],
+  ['unknown effect', (v) => v.glob.effects.push('unknown'), 'schema'],
+  ['self via', (v) => v.glob.via.push('glob'), 'indirect'],
+  ['self effect', (v) => v.glob.effects.push('glob'), 'missing-via'],
+  ['missing matching node', (v) => v.minimatch.nodes.shift(), 'missing-affected-node'],
+  [
+    'aggregate below direct',
+    (v) => {
+      v.minimatch.severity = 'low'
+    },
+    'severity-conflict',
+  ],
+]) {
+  test('inconsistent report: ' + label, () => {
+    const s = sample()
+    const b = s.branches.main
+    change(findings(b))
+    recalculate(b.all)
+    assertAnomaly(one(s), reason)
+    const out = compareRun(s)
+    assert.deepEqual(out.grades, ['E'])
+    assert.equal(out.baselineReviewRequired, false)
+  })
+}
+
+test('a node without a direct match or indirect cause is inconsistent', () => {
+  const s = sample()
+  s.branches.main.lockfile.packages[mm1].version = '11.0.8'
+  assertAnomaly(one(s), 'unexplained-node')
+})
+
+test('both halves of a removed link are an improvement', () => {
+  const s = sample()
+  const v = findings(s.branches.main)
+  v[beautify].via.pop()
+  v.glob.effects.pop()
+  const result = one(s)
+  assert.deepEqual(result.grades, ['B'])
+  assert.deepEqual(result.findings.map((f) => f.reason).sort(), ['effects-removed', 'via-removed'])
+})
+
+test('consistent reduction in direct and package severity', () => {
+  const s = sample()
+  const b = s.branches.main
+  const w = findings(b).minimatch
+  for (const item of w.via) item.severity = 'low'
+  w.severity = 'low'
+  recalculate(b.all)
+  assert.deepEqual(compareRun(s).grades, ['B'])
+})
+
+test('aggregate may exceed all direct severities when there is an indirect cause', () => {
+  const s = sample()
+  const v = findings(s.branches.main)
+  v.glob.via[0].severity = v.glob.via[1].severity = 'low'
+  assert.deepEqual(one(s).grades, ['B'])
+})
+
+const historical = 'GHSA-587h-7wmj-h5pm'
+for (const [label, fail] of [
+  [
+    'SIGTERM',
+    (b) => {
+      b.all.signal = 'SIGTERM'
+    },
+  ],
+  [
+    'SIGKILL',
+    (b) => {
+      b.all.signal = 'SIGKILL'
+    },
+  ],
+  [
+    'process error',
+    (b) => {
+      b.all.error = 'timeout'
+    },
+  ],
+  [
+    'exit code',
+    (b) => {
+      b.all.exitCode = 2
+    },
+  ],
+  [
+    'invalid date',
+    (_, s) => {
+      s.asOf = '2026-12-32'
+    },
+  ],
+]) {
+  test('provisional severe recurrence with ' + label, () => {
+    const s = sample()
+    const b = s.branches.main
+    extra(b, 'low', historical)
+    fail(b, s)
+    const out = compareRun(s)
+    assert.deepEqual(out.grades, ['D', 'E'])
+    assert.equal(out.grade, 'D')
+    assert.equal(out.failed, true)
+    assert.equal(out.baselineReviewRequired, false)
+    const signals = out.branches[0].scopes[0].findings.filter((f) => f.grade === 'D')
+    assert.deepEqual(signals, [{ grade: 'D', reason: 'unverified-advisory', id: historical }])
+  })
+}
+
+for (const [label, change, reason] of [
+  [
+    'missing baseline',
+    (s) => {
+      delete s.baseline
+    },
+    'missing-baseline',
+  ],
+  ['invalid history', (s) => s.baseline.resolvedSevere.push(historical), 'schema'],
+  ['invalid reference', (s) => s.baseline.reviews.push(s.baseline.reviews[0]), 'review'],
+  [
+    'digest mismatch',
+    (s) => {
+      s.baseline = JSON.stringify(s.baseline)
+      s.expectedDigest = '0'.repeat(64)
+    },
+    'digest',
+  ],
+  [
+    'broken JSON',
+    (s) => {
+      s.branches.main.all.audit = '{"vulnerabilities":'
+    },
+    'invalid-json',
+  ],
+]) {
+  test('no trusted recurrence on SIGTERM with ' + label, () => {
+    const s = sample()
+    const b = s.branches.main
+    extra(b, 'low', historical)
+    b.all.signal = 'SIGTERM'
+    change(s)
+    assertAnomaly(one(s), reason)
+  })
+}
+
+test('high severity survives SIGTERM even without trusted history', () => {
+  const s = sample()
+  const b = s.branches.main
+  extra(b, 'high')
+  b.all.signal = 'SIGTERM'
+  delete s.baseline
+  const out = one(s)
+  assert.deepEqual(out.grades, ['D', 'E'])
+  assert.ok(out.findings.some((f) => f.reason === 'unverified-advisory'))
+  assert.equal(out.baselineReviewRequired, false)
+})
+
+test('a direct-only package cannot invent a higher aggregate severity', () => {
+  const s = sample()
+  const b = s.branches.main
+  for (const item of findings(b).minimatch.via) item.severity = 'low'
+  assertAnomaly(one(s), 'severity-conflict')
 })

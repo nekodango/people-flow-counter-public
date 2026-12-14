@@ -16,6 +16,8 @@ const name = (v) =>
   /^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i.test(v) &&
   !v.split('/').some((x) => x === '.' || x === '..')
 const ghsa = (v) => text(v) && /^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/.test(v)
+const advisoryId = (url) =>
+  text(url) ? /^https:\/\/github\.com\/advisories\/(GHSA-[a-z0-9-]+)$/.exec(url)?.[1] : undefined
 const hash = (v) => text(v) && /^[a-f0-9]{40}$/.test(v)
 const severe = (level) => level === 'high' || level === 'critical'
 const pathName = (path) => path.split('node_modules/').at(-1)
@@ -289,13 +291,15 @@ function pathsFor(lock, scope) {
           )
           continue
         }
+        // npm --omit=dev does not exclude devOptional alone.
+        if (scope === 'production' && packages[path]?.dev === true) continue
         reachable.add(path)
         if (!incoming.has(path)) incoming.set(path, [])
         incoming.get(path).push({ parent, kind })
       }
     }
   }
-  return (path, key) => {
+  function locate(path, key) {
     check(
       reachable.has(path) &&
         path &&
@@ -314,6 +318,27 @@ function pathsFor(lock, scope) {
     }
     return { version: packages[path].version, edges }
   }
+  return { locate, reachable }
+}
+
+// Arborist reconciles metavulnerabilities by package name, not by instance.
+// Check the two directions without assuming identical severity on both ends.
+function validateReport(state, packages) {
+  for (const [key, item] of state.packages) {
+    for (const cause of item.via)
+      check(state.packages.get(cause).effects.has(key), 'missing-effect')
+    for (const effect of item.effects) check(state.packages.get(effect).via.has(key), 'missing-via')
+  }
+
+  // nodes is a union over direct and indirect advisories. Only direct
+  // ranges let us independently reconstruct the required physical hits.
+  for (const advisory of state.alerts.values()) {
+    for (const path of state.reachable) {
+      if (!path || pathName(path) !== advisory.name) continue
+      if (affected(packages[path].version, advisory.range))
+        check(advisory.hits.includes(path), 'missing-affected-node')
+    }
+  }
 }
 
 function readReport(raw, input) {
@@ -321,13 +346,14 @@ function readReport(raw, input) {
   check(raw.auditReportVersion === 2 && object(raw.vulnerabilities), 'report')
   fields(raw.metadata, 'vulnerabilities dependencies')
   counts(raw.metadata.dependencies)
-  const locate = pathsFor(input.lockfile, input.scope)
+  const { locate, reachable } = pathsFor(input.lockfile, input.scope)
   check(
     raw.metadata.dependencies.total === Object.keys(input.lockfile.packages).length - 1,
     'lock-count',
   )
   const total = Object.fromEntries([...levels, 'total'].map((k) => [k, 0]))
   const state = snapshot()
+  state.reachable = reachable
   const known = (k) => name(k) && Object.hasOwn(raw.vulnerabilities, k)
   for (const [key, w] of Object.entries(raw.vulnerabilities)) {
     fields(w, 'name severity isDirect via effects range nodes fixAvailable')
@@ -340,6 +366,8 @@ function readReport(raw, input) {
     check(w.nodes.length && Array.isArray(w.via) && w.via.length, 'links')
     for (const path of w.nodes) state.nodes.set(path, locate(path, key))
     const via = new Set()
+    const directHits = new Set()
+    let maxDirect = -1
     for (const v of w.via) {
       if (typeof v === 'string') {
         check(known(v) && !via.has(v) && key !== v, 'indirect')
@@ -355,15 +383,22 @@ function readReport(raw, input) {
           text(v.url),
         'source',
       )
-      const id = /^https:\/\/github\.com\/advisories\/(GHSA-[a-z0-9-]+)$/.exec(v.url)?.[1]
+      const id = advisoryId(v.url)
       indexAlert(state, advisory({ ...v, id }), w.nodes)
+      maxDirect = Math.max(maxDirect, levels.indexOf(v.severity))
+      for (const path of state.alerts.get(id).hits) directHits.add(path)
     }
+    // A string via may account for extra nodes or higher severity.
+    const level = levels.indexOf(w.severity)
+    check(via.size ? level >= maxDirect : level === maxDirect, 'severity-conflict')
+    if (!via.size) check(directHits.size === w.nodes.length, 'unexplained-node')
     state.packages.set(key, { ...info, isDirect: w.isDirect, via, effects: new Set(w.effects) })
   }
   check(
     equal(total, raw.metadata.vulnerabilities) && (!total.total || state.alerts.size),
     'inconsistent-counts',
   )
+  validateReport(state, input.lockfile.packages)
   check(input.exitCode === (total.total ? 1 : 0), 'exit')
   return state
 }
@@ -476,7 +511,7 @@ function seriousSignals(raw, history, add) {
       add('D', 'unverified-package', { name: name(key) ? key : null, severity: p.severity })
     if (!Array.isArray(p?.via)) continue
     for (const v of p.via) {
-      const id = text(v?.url) ? v.url.split('/').at(-1) : null
+      const id = advisoryId(v?.url)
       if (severe(v?.severity) || (ghsa(id) && history.includes(id)))
         add('D', 'unverified-advisory', { id: ghsa(id) ? id : null })
     }
@@ -493,12 +528,6 @@ function evaluate(input) {
   try {
     check(input.audit != null && input.audit !== '', 'missing-output')
     raw = parse(input.audit)
-    check(
-      !raw?.error && !raw?.message && input.error == null && input.signal == null,
-      'audit-error',
-    )
-    check(branches.includes(input.branch) && scopes.includes(input.scope), 'target')
-    const today = jstDay(input.asOf)
     check(input.baseline != null, 'missing-baseline')
     const base = parse(input.baseline)
     if (input.expectedDigest !== undefined) {
@@ -510,7 +539,15 @@ function evaluate(input) {
     }
     validateBaseline(base)
     const all = reference(base, 'all')
+    // Only a validated reference may supply history for provisional D signals,
+    // including when the process failed or the supplied time is invalid.
     history = base.resolvedSevere
+    check(
+      !raw?.error && !raw?.message && input.error == null && input.signal == null,
+      'audit-error',
+    )
+    check(branches.includes(input.branch) && scopes.includes(input.scope), 'target')
+    const today = jstDay(input.asOf)
     const old = input.scope === 'all' ? all : reference(base, 'production')
     const anchor = base.branches[input.branch]
     check(hash(input.lockBlob) && hash(input.manifestBlob), 'fingerprint')
@@ -567,14 +604,14 @@ function compareBranch(common, branch, source) {
   const [all, prod] = runs.map((r) => r.state)
   const conflicts = []
   if (all && prod) {
-    for (const [id, p] of prod.alerts) {
+    // Project version-matched hits onto the production graph. A shared
+    // advisory may legitimately have additional development-only hits.
+    for (const id of new Set([...all.alerts.keys(), ...prod.alerts.keys()])) {
       const a = all.alerts.get(id)
-      if (
-        !a ||
-        p.hits.some((path) => !a.hits.includes(path)) ||
-        a.severity !== p.severity ||
-        a.range !== p.range
-      )
+      const p = prod.alerts.get(id)
+      const expected = a?.hits.filter((path) => prod.reachable.has(path)) ?? []
+      if (!p && !expected.length) continue
+      if (!a || !p || !equal(expected, p.hits) || a.severity !== p.severity || a.range !== p.range)
         conflicts.push({ grade: 'E', reason: 'scope-conflict', id })
     }
   }
