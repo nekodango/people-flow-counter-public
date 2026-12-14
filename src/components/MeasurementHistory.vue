@@ -31,8 +31,8 @@ type View =
   | { kind: 'list'; sessions: StoredSessionV1[] }
   | { kind: 'detail'; detail: MeasurementHistoryDetail }
 
-const props = defineProps<{ deletionBlocked?: boolean }>()
-const emit = defineEmits<{ deleting: [busy: boolean] }>()
+const props = defineProps<{ deletionBlocked?: boolean; readBlocked?: boolean }>()
+const emit = defineEmits<{ deleting: [busy: boolean]; reading: [busy: boolean] }>()
 const target = shallowRef<StoredSessionV1 | null>(null)
 const deleting = ref(false)
 const notice = ref<HistoryDeletionError['reason'] | 'failed' | 'deleted' | null>(null)
@@ -87,11 +87,12 @@ function measuredTime(utcMs: number, timeZone: string) {
 }
 
 async function load(id: string | null) {
-  if (target.value || deleting.value) return
+  if (target.value || deleting.value || props.readBlocked) return
   notice.value = null
   const current = ++request
   if (id !== selectedId.value) intervalMinutes.value = 1
   selectedId.value = id
+  emit('reading', true)
   view.value = { kind: 'loading' }
   page.value = 0
   let db: IDBDatabase | null = null
@@ -113,15 +114,17 @@ async function load(id: string | null) {
     if (current === request) view.value = { kind: 'error' }
   } finally {
     db?.close()
+    if (current === request) emit('reading', false)
   }
 }
 
 function toggleHistory() {
-  if (target.value || deleting.value) return
+  if (target.value || deleting.value || props.readBlocked) return
   if (view.value.kind === 'closed') {
     void load(null)
   } else {
     ++request
+    emit('reading', false)
     selectedId.value = null
     view.value = { kind: 'closed' }
   }
@@ -195,6 +198,7 @@ async function confirmDelete() {
 }
 
 onBeforeUnmount(() => {
+  emit('reading', false)
   ++request
 })
 </script>
@@ -204,6 +208,7 @@ onBeforeUnmount(() => {
     <h2 id="history-heading">
       <button
         ref="toggle"
+        :disabled="readBlocked"
         type="button"
         :aria-expanded="view.kind !== 'closed'"
         aria-controls="history-content"
@@ -215,10 +220,16 @@ onBeforeUnmount(() => {
     </h2>
     <div id="history-content" v-show="view.kind !== 'closed'">
       <div class="history-actions">
-        <button v-if="selectedId !== null" ref="back" type="button" @click="showList">
+        <button
+          v-if="selectedId !== null"
+          ref="back"
+          :disabled="readBlocked"
+          type="button"
+          @click="showList"
+        >
           {{ t('history.back') }}
         </button>
-        <button ref="refresh" type="button" @click="load(selectedId)">
+        <button ref="refresh" :disabled="readBlocked" type="button" @click="load(selectedId)">
           {{ t('history.refresh') }}
         </button>
       </div>
@@ -237,6 +248,7 @@ onBeforeUnmount(() => {
             <MeasurementHistorySummary :session="session" />
             <button
               ref="listButtons"
+              :disabled="readBlocked"
               type="button"
               :data-session="session.sessionId"
               :aria-label="

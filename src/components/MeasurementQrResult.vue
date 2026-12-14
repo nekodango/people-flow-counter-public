@@ -29,6 +29,7 @@ const observed = computed(() => props.result.intervals.reduce((ms, row) => ms + 
     {{ seconds.format((result.checkpointAt - result.startedAt) / 1000) }} /
     {{ t('history.observed') }} · {{ seconds.format(observed / 1000) }}
   </p>
+  <slot />
   <p v-if="!result.intervals.length">{{ t('history.noMinutes') }}</p>
   <div v-else class="table-wrap">
     <table>

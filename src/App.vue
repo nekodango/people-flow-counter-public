@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import privacyNotice from '../PRIVACY.md'
@@ -34,6 +42,8 @@ const MeasurementQrTools =
   import.meta.env.MODE === 'autosave-test' && import.meta.env.VITE_MEASUREMENT_AUTOSAVE === 'true'
     ? defineAsyncComponent(() => import('@/components/MeasurementQrTools.vue'))
     : null
+const preparingExport = ref(false)
+const historyReading = ref(false)
 const qrWriting = ref(false)
 const qrCameraInUse = ref(false)
 const privacyLanguages = computed(() =>
@@ -296,6 +306,7 @@ const canStartMeasurement = computed(
     !deletingHistory.value &&
     !qrCameraInUse.value &&
     !qrWriting.value &&
+    !preparingExport.value &&
     measurementSessionState.value.status === 'idle' &&
     isActive.value &&
     !isBusy.value &&
@@ -526,7 +537,7 @@ function handleVideoChange(video: HTMLVideoElement | null): void {
 }
 
 function handleStartCamera(): void {
-  if (qrCameraInUse.value || qrWriting.value) return
+  if (qrCameraInUse.value || qrWriting.value || preparingExport.value) return
   cameraSettingsOpen.value = true
   void startCamera()
 }
@@ -633,7 +644,7 @@ onBeforeUnmount(() => {
                   v-if="status !== 'switching'"
                   type="button"
                   class="camera-start-button"
-                  :disabled="isBusy || isActive || qrCameraInUse || qrWriting"
+                  :disabled="isBusy || isActive || qrCameraInUse || qrWriting || preparingExport"
                   @click="handleStartCamera"
                 >
                   {{ t('camera.start') }}
@@ -912,12 +923,16 @@ onBeforeUnmount(() => {
     <MeasurementQrTools
       v-if="MeasurementQrTools"
       @writing="qrWriting = $event"
+      @preparing="preparingExport = $event"
+      :history-reading="historyReading"
       :blocked="historyDeletionBlocked || isBusy || isActive || deletingHistory"
       @camera-use="qrCameraInUse = $event"
     />
     <MeasurementHistory
       v-if="historyEnabled"
-      :deletion-blocked="historyDeletionBlocked || qrWriting"
+      :deletion-blocked="historyDeletionBlocked || qrWriting || preparingExport"
+      :read-blocked="preparingExport"
+      @reading="historyReading = $event"
       @deleting="deletingHistory = $event"
     />
   </main>

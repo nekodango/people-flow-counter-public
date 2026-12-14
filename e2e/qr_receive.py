@@ -40,6 +40,7 @@ def check_bundle(directory, enabled):
     assert ("qrcode-generator" in names) == enabled
     scripts = [f.read_text() for f in (directory / "assets").glob("*.js")]
     for marker in (
+        "Prepare CSV", "interval_no,local_date,local_hour", "この計測をCSVに出力", "Export this measurement to CSV",
         "Device storage is unavailable.", "Saved QR results", "QR storage requires v2",
         "Run QR scan diagnostics", "QR diagnostic frame unavailable", "High-resolution test mode",
         "Synthetic data for device testing", "Measurement duration", "測定-QR-20261208",
