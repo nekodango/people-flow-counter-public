@@ -9,11 +9,22 @@ import {
 import type { MeasurementIntervalMinutes } from '@/types/measurementIntervalAggregation'
 
 import MeasurementQrImportHistory from './MeasurementQrImportHistory.vue'
+import { qrCsvBusy } from '@/presentation/measurementQrCsv'
 import { qrWriteBusy } from '@/presentation/measurementQrImportUi'
 
-defineProps<{ blocked: boolean }>()
-const emit = defineEmits<{ cameraUse: [busy: boolean]; writing: [busy: boolean] }>()
+defineProps<{ blocked: boolean; historyReading?: boolean }>()
+const emit = defineEmits<{
+  cameraUse: [busy: boolean]
+  writing: [busy: boolean]
+  preparing: [busy: boolean]
+}>()
 watch(qrWriteBusy, (busy) => emit('writing', busy), { flush: 'sync' })
+watch(qrCsvBusy, (busy) => emit('preparing', busy), { flush: 'sync' })
+const readerBusy = ref(false)
+function readerActivity(busy: boolean) {
+  readerBusy.value = busy
+  emit('cameraUse', busy)
+}
 const historyOpen = ref(false)
 const selectedId = ref<string>()
 const historyKey = ref(0)
@@ -64,9 +75,9 @@ const { t } = useI18n({
   <section class="qr-tools">
     <button
       type="button"
-      :disabled="blocked && !receiving"
+      :disabled="(blocked || qrCsvBusy) && !receiving"
       :aria-expanded="receiving"
-      @click="receiving = !receiving"
+      @click="(receiving || (!blocked && !qrCsvBusy)) && (receiving = !receiving)"
     >
       {{ t(receiving ? 'close' : 'read') }}
     </button>
@@ -74,8 +85,8 @@ const { t } = useI18n({
     <Receiver
       @detail="openDetail"
       v-if="receiving"
-      :blocked="blocked"
-      @camera-use="emit('cameraUse', $event)"
+      :blocked="blocked || qrCsvBusy"
+      @camera-use="readerActivity"
     />
     <h2>
       <button :aria-expanded="historyOpen" @click="toggleHistory">
@@ -86,6 +97,7 @@ const { t } = useI18n({
       v-if="historyOpen"
       :key="historyKey"
       :initial-id="selectedId"
+      :csv-blocked="readerBusy || historyReading"
       :blocked="blocked"
     />
     <details @toggle="sample = ($event.currentTarget as HTMLDetailsElement).open">

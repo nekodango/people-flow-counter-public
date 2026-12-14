@@ -96,11 +96,15 @@ const restoring = ref(false)
 const error = ref('')
 let controller: AbortController | undefined
 
+watch(
+  () => scanning.value || restoring.value,
+  (busy) => emit('cameraUse', busy),
+  { flush: 'sync' },
+)
 function stop() {
   controller?.abort()
   controller = undefined
   scanning.value = false
-  emit('cameraUse', false)
 }
 function reset() {
   stop()
@@ -113,8 +117,8 @@ function reset() {
   showMissing.value = false
 }
 async function restore(batch: MeasurementQrCollection) {
-  stop()
   restoring.value = true
+  stop()
   try {
     const decoded = await decodeMeasurementQr(batch.values())
     if (batch === collection.value) {
@@ -172,7 +176,6 @@ async function start() {
   scanNumber.value++
   usedFallback.value = false
   scanning.value = true
-  emit('cameraUse', true)
   error.value = ''
   function fail(key: string) {
     if (request.signal.aborted) return

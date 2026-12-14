@@ -124,3 +124,35 @@ it('shows 15-minute data in Japanese and refuses a corrupt detail', async () => 
   expect(view.find('tbody').exists()).toBe(false)
   expect(view.find('dialog').exists()).toBe(false)
 })
+
+it('drops the prepared copy when refreshing, switching the initial ID or confirming deletion', async () => {
+  const { webcrypto } = await import('node:crypto')
+  vi.stubGlobal('crypto', webcrypto)
+  await storage.saveQrImport(db, transfer, 1)
+  const other = { ...transfer, sessionId: 'another-fixture' }
+  await storage.saveQrImport(db, other, 2)
+  const view = viewer()
+  await view.setProps({ initialId: transfer.sessionId })
+  async function prepare() {
+    await vi.waitFor(() =>
+      expect(button(view, 'Export this measurement to CSV').attributes('disabled')).toBeUndefined(),
+    )
+    await button(view, 'Export this measurement to CSV').trigger('click')
+    await button(view, 'Prepare CSV').trigger('click')
+    await vi.waitFor(() => expect(button(view, 'Save CSV').exists()).toBe(true))
+  }
+  await prepare()
+  await button(view, 'Refresh').trigger('click')
+  expect(view.text()).not.toContain('Save CSV')
+  await prepare()
+  const oldKey = view.get('.csv code').text()
+  await view.setProps({ initialId: other.sessionId })
+  expect(view.text()).not.toContain(oldKey)
+  expect(view.text()).not.toContain('Save CSV')
+  await prepare()
+  expect(view.get('.csv code').text()).not.toBe(oldKey)
+  await button(view, 'Delete QR result').trigger('click')
+  expect(view.find('.csv').exists()).toBe(false)
+  await button(view, 'Cancel').trigger('click')
+  expect(view.text()).not.toContain('Save CSV')
+})

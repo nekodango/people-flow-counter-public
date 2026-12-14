@@ -11,9 +11,11 @@ import {
 } from '@/presentation/measurementQrImportUi'
 import type { QrImportHeader, SavedQrImport } from '@/types/measurementQrImport'
 import MeasurementHistorySummary from './MeasurementHistorySummary.vue'
+import MeasurementQrCsv from './MeasurementQrCsv.vue'
+import { qrCsvBusy } from '@/presentation/measurementQrCsv'
 import MeasurementQrResult from './MeasurementQrResult.vue'
 
-const props = defineProps<{ blocked: boolean; initialId?: string }>()
+const props = defineProps<{ blocked: boolean; csvBlocked?: boolean; initialId?: string }>()
 const { t, d } = useI18n({ useScope: 'global' })
 const qr = useQrImportText()
 const list = shallowRef<QrImportHeader[]>([])
@@ -82,7 +84,7 @@ watch(qrImportListRevision, () => {
 })
 
 async function ask() {
-  if (props.blocked || qrWriteBusy.value || !detail.value) return
+  if (props.blocked || qrCsvBusy.value || qrWriteBusy.value || !detail.value) return
   confirmation.value = detail.value.header
   await nextTick()
   dialog.value?.showModal()
@@ -90,7 +92,7 @@ async function ask() {
 }
 async function remove() {
   const target = confirmation.value
-  if (!target || props.blocked || qrWriteBusy.value) return
+  if (!target || props.blocked || qrCsvBusy.value || qrWriteBusy.value) return
   const current = generation
   qrWriteBusy.value = true
   notice.value = ''
@@ -129,8 +131,16 @@ async function remove() {
       <p>{{ qr('source') }} · {{ qr('revision') }} {{ detail.header.revision }}</p>
       <p>{{ qr('received') }} · {{ timestamp(detail.header.receivedAt) }}</p>
       <p>{{ qr('stored') }} · {{ timestamp(detail.header.savedAt) }}</p>
-      <MeasurementQrResult :result="detail.transfer" saved />
-      <button :disabled="blocked || qrWriteBusy" @click="ask">{{ qr('delete') }}</button>
+      <MeasurementQrResult :result="detail.transfer" saved>
+        <MeasurementQrCsv
+          v-if="!confirmation"
+          :header="detail.header"
+          :blocked="blocked || !!csvBlocked"
+        />
+      </MeasurementQrResult>
+      <button :disabled="blocked || qrCsvBusy || qrWriteBusy" @click="ask">
+        {{ qr('delete') }}
+      </button>
     </template>
     <template v-else>
       <p v-if="!list.length">{{ qr('empty') }}</p>
@@ -169,7 +179,7 @@ async function remove() {
       <button ref="cancel" :disabled="qrWriteBusy" @click="confirmation = null">
         {{ t('common.cancel') }}
       </button>
-      <button :disabled="blocked || qrWriteBusy" @click="remove">
+      <button :disabled="blocked || qrCsvBusy || qrWriteBusy" @click="remove">
         {{ t('history.deletion.confirm') }}
       </button>
     </dialog>
