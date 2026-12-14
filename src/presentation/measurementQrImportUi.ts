@@ -31,6 +31,15 @@ export function useQrImportText() {
     useScope: 'local',
     messages: {
       ja: {
+        select: 'CSV用に選択',
+        selected: '選択件数',
+        intervals: '合計区間数',
+        other: '他ページ選択数',
+        clear: '全解除',
+        remove: '選択を解除',
+        stale: '再登録された計測です。選択を解除して選び直してください。',
+        end: '一括出力を終了',
+
         history: '保存したQR受信結果',
         source: 'QR取込',
         empty: '保存したQR受信結果はありません。',
@@ -71,6 +80,15 @@ export function useQrImportText() {
         readError: '保存済みの結果を読み取れませんでした。もう一度確認してください。',
       },
       en: {
+        select: 'Select for CSV',
+        selected: 'Selected measurements',
+        intervals: 'Total intervals',
+        other: 'Selected on other pages',
+        clear: 'Clear selection',
+        remove: 'Deselect',
+        stale: 'This measurement was saved again. Deselect it and select again.',
+        end: 'Finish batch export',
+
         history: 'Saved QR results',
         source: 'QR import',
         empty: 'No QR results have been saved.',

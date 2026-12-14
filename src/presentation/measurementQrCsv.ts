@@ -1,21 +1,22 @@
 import { qrError, qrImportListRevision, qrWriteBusy } from './measurementQrImportUi'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { qrSessionKey, QrCsvError, type QrCsvFormat } from '@/domain/measurementQrCsv'
-import { readSingleQrCsv } from '@/storage/measurementQrCsv'
+import { CsvInputLimit, readBatchQrCsv, readSingleQrCsv } from '@/storage/measurementQrCsv'
 import type { QrImportHeader } from '@/types/measurementQrImport'
 
 export const qrCsvBusy = ref(false)
 
-export async function prepareSingleDownload(
+async function prepareDownload(
   format: QrCsvFormat,
-  header: QrImportHeader,
+  target: QrImportHeader | readonly QrImportHeader[],
   signal: AbortSignal,
+  progress: (done: number) => void,
 ) {
-  const { chunks, bytes, rows, hasLongIntegers, zeroIntervalRecords } = await readSingleQrCsv(
-    format,
-    header,
-    signal,
-  )
+  const result =
+    'sessionId' in target
+      ? await readSingleQrCsv(format, target, signal)
+      : await readBatchQrCsv(format, target, signal, undefined, progress)
+  const { chunks, bytes, rows, hasLongIntegers, zeroIntervalRecords, records } = result
   signal.throwIfAborted()
   const blob = new Blob([...chunks], { type: 'text/csv;charset=utf-8' })
   if (blob.size !== bytes) throw new Error('Blob size mismatch')
@@ -29,11 +30,12 @@ export async function prepareSingleDownload(
     bytes,
     rows,
     hasLongIntegers,
-    empty: zeroIntervalRecords.length > 0,
+    zeroIntervalRecords,
+    records,
   }
 }
 
-export type PreparedCsv = Awaited<ReturnType<typeof prepareSingleDownload>>
+export type PreparedCsv = Awaited<ReturnType<typeof prepareDownload>>
 
 // Each successful handoff owns its URL until the browser has had time to consume it.
 export function requestCsvDownload({ blob, name }: PreparedCsv) {
@@ -54,14 +56,32 @@ export function requestCsvDownload({ blob, name }: PreparedCsv) {
   }
 }
 
-export function useSingleQrCsv(props: Readonly<{ header: QrImportHeader; blocked: boolean }>) {
+export function useQrCsv(
+  props: Readonly<{
+    header?: QrImportHeader
+    selection?: readonly QrImportHeader[]
+    blocked: boolean
+  }>,
+) {
   const key = ref('')
   const keyFailed = ref(false)
   const open = ref(false)
   const format = ref<QrCsvFormat>('sessions')
+  const done = ref(0)
+  const consent = ref(false)
   const ready = shallowRef<PreparedCsv>()
   const notice = ref<
-    'keyError' | 'zero' | 'limit' | 'changed' | 'failed' | 'downloadError' | 'requested'
+    | 'oneInput'
+    | 'totalInput'
+    | 'recordsLimit'
+    | 'rowsLimit'
+    | 'bytesLimit'
+    | 'keyError'
+    | 'zero'
+    | 'changed'
+    | 'failed'
+    | 'downloadError'
+    | 'requested'
   >()
   const readError = ref('')
   let controller: AbortController | undefined
@@ -72,6 +92,8 @@ export function useSingleQrCsv(props: Readonly<{ header: QrImportHeader; blocked
       controller = undefined
       qrCsvBusy.value = false
     }
+    consent.value = false
+    done.value = 0
     ready.value = undefined
     notice.value = undefined
     readError.value = ''
@@ -87,6 +109,7 @@ export function useSingleQrCsv(props: Readonly<{ header: QrImportHeader; blocked
       close()
       key.value = ''
       keyFailed.value = false
+      if (!header) return
       let current = true
       cleanup(() => {
         current = false
@@ -100,32 +123,48 @@ export function useSingleQrCsv(props: Readonly<{ header: QrImportHeader; blocked
     },
     { immediate: true, flush: 'sync' },
   )
-  watch([() => props.blocked, qrWriteBusy, qrImportListRevision], close, { flush: 'sync' })
+  watch([() => props.selection, () => props.blocked, qrWriteBusy, qrImportListRevision], close, {
+    flush: 'sync',
+  })
   watch(format, invalidate, { flush: 'sync' })
   function blocked() {
     return props.blocked || qrWriteBusy.value || document.hidden
   }
   function toggle() {
     if (open.value) close()
-    else if (key.value && !blocked()) {
+    else if ((props.selection?.length || key.value) && !blocked()) {
       invalidate()
       open.value = true
     }
   }
   async function prepare() {
-    if (!open.value || !key.value || blocked() || qrCsvBusy.value || ready.value) return
+    const target = props.header ?? props.selection
+    if (
+      !target ||
+      !open.value ||
+      !(key.value || props.selection?.length) ||
+      blocked() ||
+      qrCsvBusy.value ||
+      ready.value
+    )
+      return
     invalidate()
     const task = new AbortController()
     controller = task
     qrCsvBusy.value = true
     try {
-      const result = await prepareSingleDownload(format.value, props.header, task.signal)
+      const result = await prepareDownload(format.value, target, task.signal, (n) => {
+        if (!task.signal.aborted) done.value = n
+      })
       if (!task.signal.aborted && !blocked()) ready.value = result
     } catch (e) {
       if (task.signal.aborted) return
       if (e instanceof QrCsvError) {
         if (e.code === 'no-intervals') notice.value = 'zero'
-        else if (e.code === 'row-limit' || e.code === 'byte-limit') notice.value = 'limit'
+        else if (e instanceof CsvInputLimit) notice.value = e.reason
+        else if (e.code === 'record-limit') notice.value = 'recordsLimit'
+        else if (e.code === 'row-limit') notice.value = 'rowsLimit'
+        else if (e.code === 'byte-limit') notice.value = 'bytesLimit'
         else notice.value = e.code === 'hash-unavailable' ? 'keyError' : 'changed'
       } else {
         const reason = qrError(e, '')
@@ -142,7 +181,12 @@ export function useSingleQrCsv(props: Readonly<{ header: QrImportHeader; blocked
   }
   function save() {
     const copy = ready.value
-    if (!copy || blocked()) return
+    if (
+      !copy ||
+      blocked() ||
+      (copy.format === 'intervals' && copy.zeroIntervalRecords.length && !consent.value)
+    )
+      return
     invalidate()
     try {
       requestCsvDownload(copy)
@@ -164,5 +208,19 @@ export function useSingleQrCsv(props: Readonly<{ header: QrImportHeader; blocked
     document.removeEventListener('visibilitychange', visibility)
     window.removeEventListener('pagehide', close)
   })
-  return { key, keyFailed, open, format, ready, notice, readError, toggle, prepare, save, close }
+  return {
+    done,
+    consent,
+    key,
+    keyFailed,
+    open,
+    format,
+    ready,
+    notice,
+    readError,
+    toggle,
+    prepare,
+    save,
+    close,
+  }
 }

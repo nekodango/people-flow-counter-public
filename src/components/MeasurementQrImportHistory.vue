@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  shallowReactive,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { openExistingQrDatabase } from '@/storage/measurementDatabase'
 import { deleteQrImport, getQrImport, listQrImports } from '@/storage/measurementQrImport'
@@ -12,6 +21,7 @@ import {
 import type { QrImportHeader, SavedQrImport } from '@/types/measurementQrImport'
 import MeasurementHistorySummary from './MeasurementHistorySummary.vue'
 import MeasurementQrCsv from './MeasurementQrCsv.vue'
+import { qrSessionKey } from '@/domain/measurementQrCsv'
 import { qrCsvBusy } from '@/presentation/measurementQrCsv'
 import MeasurementQrResult from './MeasurementQrResult.vue'
 
@@ -26,6 +36,34 @@ const error = ref('')
 const notice = ref('')
 const page = ref(0)
 const limit = 20
+const chosen = shallowReactive(new Map<string, QrImportHeader>())
+const matchingKeys = shallowReactive(new Map<string, string>())
+const selection = computed(() => [...chosen.values()])
+const visible = computed(() => list.value.slice(0, limit))
+const other = computed(() =>
+  selection.value.filter((h) => !visible.value.some((row) => row.sessionId === h.sessionId)),
+)
+const totalIntervals = computed(() => selection.value.reduce((sum, h) => sum + h.intervalCount, 0))
+function deselect(id: string) {
+  chosen.delete(id)
+  matchingKeys.delete(id)
+}
+function clearSelection() {
+  chosen.clear()
+  matchingKeys.clear()
+}
+async function select(header: QrImportHeader) {
+  if (loading.value || error.value || !visible.value.includes(header)) return
+  if (chosen.has(header.sessionId)) return deselect(header.sessionId)
+  const copy = Object.freeze({ ...header })
+  chosen.set(copy.sessionId, copy)
+  try {
+    const key = await qrSessionKey(copy.sessionId)
+    if (chosen.get(copy.sessionId) === copy) matchingKeys.set(copy.sessionId, key)
+  } catch {
+    // Preparation retries the digest and reports failures before offering a file.
+  }
+}
 const dialog = useTemplateRef('dialog')
 const cancel = useTemplateRef('cancel')
 const confirmation = shallowRef<QrImportHeader | null>(null)
@@ -74,6 +112,7 @@ async function load(id: string | null, index = page.value) {
 watch(
   () => props.initialId,
   (id) => {
+    clearSelection()
     void load(id ?? null, 0)
   },
   { immediate: true },
@@ -143,14 +182,39 @@ async function remove() {
       </button>
     </template>
     <template v-else>
+      <p role="status">
+        {{ qr('selected') }} · {{ selection.length }} / {{ qr('intervals') }} ·
+        {{ totalIntervals }} / {{ qr('other') }} · {{ other.length }}
+      </p>
+      <div v-for="h in other" :key="h.sessionId">
+        <button @click="deselect(h.sessionId)">
+          {{ qr('remove') }} · {{ timestamp(h.startedAt) }} ·
+          {{ t('history.intervalOption', h.intervalMinutes) }} ·
+          {{ matchingKeys.get(h.sessionId)?.slice(0, 16) }}
+        </button>
+      </div>
+      <button :disabled="!selection.length" @click="clearSelection">{{ qr('clear') }}</button>
+      <MeasurementQrCsv :selection="selection" :blocked="blocked || !!csvBlocked" />
+      <button v-if="selection.length" @click="clearSelection">{{ qr('end') }}</button>
       <p v-if="!list.length">{{ qr('empty') }}</p>
       <ul v-else>
-        <li v-for="h in list.slice(0, limit)" :key="h.entryId">
+        <li v-for="h in visible" :key="h.entryId">
           <p>
             {{ qr('source') }} · {{ t('history.intervalOption', h.intervalMinutes) }} ·
             {{ qr('stored') }} {{ timestamp(h.savedAt) }}
           </p>
           <MeasurementHistorySummary :session="h" show-total />
+          <label
+            ><input type="checkbox" :checked="chosen.has(h.sessionId)" @change="select(h)" />{{
+              qr('select')
+            }}</label
+          >
+          <p
+            v-if="chosen.has(h.sessionId) && chosen.get(h.sessionId)?.entryId !== h.entryId"
+            role="alert"
+          >
+            {{ qr('stale') }}
+          </p>
           <button @click="navigate(h.sessionId)">
             {{ t('history.details') }}
           </button>
@@ -196,6 +260,11 @@ li {
 }
 dialog {
   max-width: min(30rem, 90vw);
+}
+label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 button {
   min-height: 44px;

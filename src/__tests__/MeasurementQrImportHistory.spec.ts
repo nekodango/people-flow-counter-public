@@ -156,3 +156,54 @@ it('drops the prepared copy when refreshing, switching the initial ID or confirm
   await button(view, 'Cancel').trigger('click')
   expect(view.text()).not.toContain('Save CSV')
 })
+
+it('hides stale rows during refresh and resets selection on a new history view', async () => {
+  await storage.saveQrImport(db, transfer, 123)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.find('li input').exists()).toBe(true))
+  await view.get('li input').setValue(true)
+  expect(view.text()).toContain('Selected measurements · 1')
+  let reject!: (e: Error) => void
+  vi.spyOn(storage, 'listQrImports').mockImplementationOnce(
+    () =>
+      new Promise((_, no) => {
+        reject = no
+      }),
+  )
+  await button(view, 'Refresh').trigger('click')
+  expect(view.find('li input').exists()).toBe(false)
+  expect(view.find('.csv').exists()).toBe(false)
+  await vi.waitFor(() => expect(reject).toBeTypeOf('function'))
+  reject(new Error('fixture'))
+  await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
+  expect(view.find('.csv').exists()).toBe(false)
+  await button(view, 'Refresh').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Selected measurements · 1'))
+  await view.setProps({ initialId: transfer.sessionId })
+  await vi.waitFor(() => expect(view.find('tbody').exists()).toBe(true))
+  await button(view, 'Back to list').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Selected measurements · 0'))
+  await view.get('li input').setValue(true)
+  view.unmount()
+  const reopened = viewer()
+  await vi.waitFor(() => expect(reopened.text()).toContain('Selected measurements · 0'))
+})
+
+it('requires measurement totals when all selected saved QR results have no intervals', async () => {
+  vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+  const source = { ...aggregateMeasurementIntervals(qrHistory(0), 1), formatVersion: 1 as const }
+  for (const sessionId of ['zero-a', 'zero-b'])
+    await storage.saveQrImport(db, { ...source, sessionId }, 1)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(2))
+  for (const choice of view.findAll('li input')) await choice.setValue(true)
+  await button(view, 'Export selected measurements to CSV').trigger('click')
+  await view.get('.csv select').setValue('intervals')
+  await button(view, 'Prepare CSV').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('There are no intervals'))
+  expect(view.findAll('button').map((b) => b.text())).not.toContain('Save CSV')
+  await view.get('.csv select').setValue('sessions')
+  await button(view, 'Prepare CSV').trigger('click')
+  await vi.waitFor(() => expect(view.findAll('.csv ol li')).toHaveLength(2))
+  expect(view.get('.csv').text()).toContain('Data rows 2')
+})

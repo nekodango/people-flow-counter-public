@@ -3,9 +3,15 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggregation'
 import { qrHistory } from '@/presentation/measurementQrFixture'
-import { readSingleQrCsv, singleCsvLimits } from '@/storage/measurementQrCsv'
+import {
+  batchCsvLimits,
+  readBatchQrCsv,
+  readSingleQrCsv,
+  singleCsvLimits,
+} from '@/storage/measurementQrCsv'
 import * as database from '@/storage/measurementDatabase'
 import * as imports from '@/storage/measurementQrImport'
+import type { QrImportHeader } from '@/types/measurementQrImport'
 import { stubMeasurementLocks } from './testMeasurementLocks'
 
 let db: IDBDatabase
@@ -257,3 +263,266 @@ it('accepts a reordered selection and retains a finished snapshot after later de
     code: 'selection-changed',
   })
 })
+
+async function saveCopy(source: Awaited<ReturnType<typeof fixture>>['transfer'], id: string) {
+  const result = await imports.saveQrImport(db, { ...source, sessionId: id }, 123)
+  if (result.status !== 'saved') throw new Error('fixture')
+  return result.header
+}
+
+for (const format of ['sessions', 'intervals'] as const) {
+  it('does not create an absent database for single or batch ' + format, async () => {
+    const { header, transfer } = await fixture()
+    const other = await saveCopy(transfer, 'another')
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    expect(await indexedDB.databases()).toEqual([])
+    await expect(readSingleQrCsv(format, header, signal)).rejects.toMatchObject({
+      code: 'selection-changed',
+    })
+    expect(await indexedDB.databases()).toEqual([])
+    await expect(readBatchQrCsv(format, [header, other], signal)).rejects.toMatchObject({
+      code: 'selection-changed',
+    })
+    expect(await indexedDB.databases()).toEqual([])
+  })
+
+  it.each(['replace first', 'middle child', 'last child', 'middle parent', 'final abort'])(
+    'discards the entire batch on %s (' + format + ')',
+    async (fault) => {
+      const { transfer } = await fixture()
+      const headers: QrImportHeader[] = []
+      for (const id of ['one', 'two', 'three']) headers.push(await saveCopy(transfer, id))
+      const original = imports.getQrImport
+      let finalStores: string | Iterable<string> = []
+      let count = 0
+      const read = vi.spyOn(imports, 'getQrImport').mockImplementation(async (connection, id) => {
+        count++
+        if (fault === 'middle parent' && count === 2) {
+          await database.transact(db, ['qrImports'], 'readwrite', (tx) => {
+            tx.objectStore('qrImports').delete(id)
+          })
+        }
+        if ((fault === 'middle child' && count === 2) || (fault === 'last child' && count === 3)) {
+          await database.transact(db, ['qrImportDetails'], 'readwrite', (tx) => {
+            const store = tx.objectStore('qrImportDetails')
+            const request = store.get(id)
+            request.onsuccess = () => store.put({ ...request.result, intervals: [{}] })
+          })
+        }
+        const saved = await original(connection, id)
+        if (count === 1 && fault === 'replace first') {
+          await imports.deleteQrImport(db, saved!.header)
+          await saveCopy(transfer, id)
+        }
+        if (connection && count === 3 && fault === 'final abort') {
+          const transaction = connection.transaction.bind(connection)
+          vi.spyOn(connection, 'transaction').mockImplementationOnce((stores, mode) => {
+            finalStores = stores
+            const tx = transaction(stores, mode)
+            queueMicrotask(() => tx.abort())
+            return tx
+          })
+        }
+        return saved
+      })
+      await expect(readBatchQrCsv(format, headers, signal)).rejects.toThrow(Error)
+      expect(read).toHaveBeenCalledTimes(fault.startsWith('middle') ? 2 : 3)
+      expect(finalStores).toEqual(fault === 'final abort' ? ['qrImports'] : [])
+    },
+  )
+
+  it(
+    'enforces independent batch limits before reads, and exact file bytes (' + format + ')',
+    async () => {
+      const { header, transfer } = await fixture(2)
+      const selection = [header, await saveCopy(transfer, 'second')]
+      const expectedRows = format === 'sessions' ? 2 : 4
+      const rowLimit = format === 'sessions' ? 'maxSessionRows' : 'maxIntervalRows'
+      const read = vi.spyOn(imports, 'getQrImport')
+      for (const [field, actual] of Object.entries({
+        maxRecords: 2,
+        maxIntervals: 2,
+        maxInputIntervals: 4,
+        [rowLimit]: expectedRows,
+      })) {
+        read.mockClear()
+        await expect(
+          readBatchQrCsv(format, selection, signal, { ...batchCsvLimits, [field]: actual - 1 }),
+        ).rejects.toThrow(Error)
+        expect(read).not.toHaveBeenCalled()
+        for (const cap of [actual, actual + 1])
+          expect(
+            (await readBatchQrCsv(format, selection, signal, { ...batchCsvLimits, [field]: cap }))
+              .rows,
+          ).toBe(expectedRows)
+      }
+      const { bytes } = await readBatchQrCsv(format, selection, signal)
+      for (const cap of [bytes, bytes + 1])
+        expect(
+          (await readBatchQrCsv(format, selection, signal, { ...batchCsvLimits, maxBytes: cap }))
+            .bytes,
+        ).toBe(bytes)
+      await expect(
+        readBatchQrCsv(format, selection, signal, { ...batchCsvLimits, maxBytes: bytes - 1 }),
+      ).rejects.toMatchObject({ code: 'byte-limit' })
+    },
+  )
+}
+
+it('accepts 49 and 50 actual selected records and refuses 51', async () => {
+  const { transfer } = await fixture(0)
+  const headers: QrImportHeader[] = []
+  for (let i = 0; i < 51; i++) headers.push(await saveCopy(transfer, 'batch-' + i))
+  for (const count of [49, 50])
+    expect((await readBatchQrCsv('sessions', headers.slice(0, count), signal)).rows).toBe(count)
+  await expect(readBatchQrCsv('sessions', headers, signal)).rejects.toMatchObject({
+    code: 'record-limit',
+  })
+})
+
+it('checks per-key UTC interval counts even when both gates have identical totals', async () => {
+  const first = Date.parse('2026-12-09T00:00:00Z')
+  const common = aggregateMeasurementIntervals(
+    qrHistory(2 / 60, '2026-12-09T00:00:00Z', 'Asia/Tokyo'),
+    1,
+  )
+  const headers: QrImportHeader[] = []
+  const keys = [
+    'sid_9433ac78689412dbe92d992a91206dbf1c4e9f4b5f8d866b277f5a40994df124',
+    'sid_7edaa41c7534a4b0b801987ab09c56317e5b32eb6f8e9ff8dc21df6ccd69a964',
+  ]
+  for (const [gate, id] of ['test-gate-a', 'test-gate-b'].entries()) {
+    const intervals = common.intervals.map((row, i) => ({
+      ...row,
+      in: i === gate ? 3 : 0,
+      out: i === gate ? 0 : 2,
+    }))
+    headers.push(
+      await saveCopy({ ...common, formatVersion: 1, totalIn: 3, totalOut: 2, intervals }, id),
+    )
+  }
+  async function rows(format: 'sessions' | 'intervals') {
+    const csv = await readBatchQrCsv(format, headers, signal)
+    const [names, ...lines] = Buffer.concat(csv.chunks).toString('utf8').trim().split('\r\n')
+    return lines.map((line) =>
+      Object.fromEntries(names!.split(',').map((name, i) => [name, line.split(',')[i]])),
+    )
+  }
+  expect(await rows('sessions')).toMatchObject(
+    [1, 0].map((gate) => ({
+      session_key: keys[gate],
+      record_no: String(2 - gate),
+      session_in: '3',
+      session_out: '2',
+    })),
+  )
+  expect(await rows('intervals')).toMatchObject(
+    [1, 0].flatMap((gate) =>
+      [0, 1].map((i) => ({
+        session_key: keys[gate],
+        record_no: String(2 - gate),
+        start_utc: new Date(first + i * 60000).toISOString(),
+        in_count: gate === i ? '3' : '0',
+        out_count: gate === i ? '0' : '2',
+      })),
+    ),
+  )
+})
+
+it('counts actual input intervals across measurements before reading either format', async () => {
+  const { header } = await fixture(49_998)
+  const small = async (n: number) =>
+    saveCopy(
+      {
+        ...aggregateMeasurementIntervals(qrHistory(n / 60, '2026-12-08T00:00:00Z'), 1),
+        formatVersion: 1,
+      },
+      'extra-' + n,
+    )
+  for (const n of [1, 2]) {
+    const selection = [await small(n), header]
+    for (const format of ['sessions', 'intervals'] as const)
+      expect((await readBatchQrCsv(format, selection, signal)).rows).toBe(
+        format === 'sessions' ? 2 : 49_998 + n,
+      )
+  }
+  const over = [await small(3), header]
+  const read = vi.spyOn(imports, 'getQrImport')
+  for (const format of ['sessions', 'intervals'] as const)
+    await expect(readBatchQrCsv(format, over, signal)).rejects.toMatchObject({
+      reason: 'totalInput',
+    })
+  expect(read).not.toHaveBeenCalled()
+}, 60_000)
+
+it('keeps zero intervals, interrupted status and significant cumulative digits across saved records', async () => {
+  const { header: empty } = await fixture(0)
+  const source = {
+    ...aggregateMeasurementIntervals(qrHistory(1 / 60, '2026-12-08T00:00:00Z'), 1),
+    formatVersion: 1 as const,
+  }
+  const large = 500_000_000_000_000
+  const interrupted = {
+    ...source,
+    status: 'interrupted' as const,
+    endReason: 'source-lost' as const,
+    totalIn: large,
+    totalOut: 0,
+    intervals: source.intervals.map((row) => ({ ...row, in: large, out: 0, observedMs: 0 })),
+  }
+  const a = await saveCopy(interrupted, 'gate-one')
+  const b = await saveCopy(interrupted, 'gate-two')
+  const headers = [b, empty, a]
+  for (const format of ['sessions', 'intervals'] as const) {
+    const result = await readBatchQrCsv(format, headers, signal)
+    expect(result.zeroIntervalRecords).toEqual([1])
+    expect(result.rows).toBe(format === 'sessions' ? 3 : 2)
+    expect(result.hasLongIntegers).toBe(true)
+    const csv = Buffer.concat(result.chunks).toString()
+    expect(csv).toContain('interrupted,source-lost')
+    const numbers = csv
+      .trim()
+      .split('\r\n')
+      .slice(1)
+      .map((line) => line.split(',')[1])
+    expect(numbers).toEqual(format === 'intervals' ? ['2', '3'] : ['1', '2', '3'])
+  }
+})
+
+it('uses the inclusive 16 MiB file limit with real encoded rows', async () => {
+  const count = batchCsvLimits.maxIntervalRows
+  const source = aggregateMeasurementIntervals(qrHistory(count / 60, '2026-12-08T00:00:00Z'), 1)
+  const plain = {
+    ...source,
+    formatVersion: 1 as const,
+    revision: 1,
+    totalIn: 0,
+    totalOut: 0,
+    intervals: source.intervals.map((row) => ({ ...row, in: 0, out: 0, observedMs: 0 })),
+  }
+  const base = await saveCopy(plain, 'size-base')
+  const { bytes } = await readBatchQrCsv('intervals', [base], signal)
+  async function atSize(target: number) {
+    const extra = target - bytes
+    const perRow = Math.floor(extra / count)
+    // IN and total grow together. Revision supplies the odd digit, observed ms the remainder.
+    const incoming = 10 ** Math.floor(perRow / 2)
+    const header = await saveCopy(
+      {
+        ...plain,
+        revision: perRow % 2 ? 10 : 1,
+        totalIn: count * incoming,
+        intervals: plain.intervals.map((row, i) => ({
+          ...row,
+          in: incoming,
+          observedMs: i < extra % count ? 10 : 0,
+        })),
+      },
+      'size-' + target,
+    )
+    return readBatchQrCsv('intervals', [header], signal)
+  }
+  for (const target of [batchCsvLimits.maxBytes - 1, batchCsvLimits.maxBytes])
+    expect((await atSize(target)).bytes).toBe(target)
+  await expect(atSize(batchCsvLimits.maxBytes + 1)).rejects.toMatchObject({ code: 'byte-limit' })
+}, 60_000)
