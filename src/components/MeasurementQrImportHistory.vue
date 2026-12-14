@@ -11,6 +11,7 @@ import {
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { openExistingQrDatabase } from '@/storage/measurementDatabase'
+import { batchCsvLimits } from '@/storage/measurementQrCsv'
 import { deleteQrImport, getQrImport, listQrImports } from '@/storage/measurementQrImport'
 import {
   qrError,
@@ -26,7 +27,7 @@ import { qrCsvBusy } from '@/presentation/measurementQrCsv'
 import MeasurementQrResult from './MeasurementQrResult.vue'
 
 const props = defineProps<{ blocked: boolean; csvBlocked?: boolean; initialId?: string }>()
-const { t, d } = useI18n({ useScope: 'global' })
+const { t, d, locale } = useI18n({ useScope: 'global' })
 const qr = useQrImportText()
 const list = shallowRef<QrImportHeader[]>([])
 const detail = shallowRef<SavedQrImport | null>(null)
@@ -44,6 +45,14 @@ const other = computed(() =>
   selection.value.filter((h) => !visible.value.some((row) => row.sessionId === h.sessionId)),
 )
 const totalIntervals = computed(() => selection.value.reduce((sum, h) => sum + h.intervalCount, 0))
+const atCapacity = computed(() => chosen.size >= batchCsvLimits.maxRecords)
+const intervalError = computed(() => {
+  if (selection.value.some((h) => h.intervalCount > batchCsvLimits.maxIntervals))
+    return qr('oneOverLimit', { limit: batchCsvLimits.maxIntervals.toLocaleString(locale.value) })
+  if (totalIntervals.value > batchCsvLimits.maxInputIntervals) return qr('totalOverLimit')
+  return ''
+})
+
 function deselect(id: string) {
   chosen.delete(id)
   matchingKeys.delete(id)
@@ -52,9 +61,20 @@ function clearSelection() {
   chosen.clear()
   matchingKeys.clear()
 }
-async function select(header: QrImportHeader) {
-  if (loading.value || error.value || !visible.value.includes(header)) return
-  if (chosen.has(header.sessionId)) return deselect(header.sessionId)
+async function select(header: QrImportHeader, event: Event) {
+  const checkbox = event.currentTarget as HTMLInputElement
+  const alreadyChosen = chosen.has(header.sessionId)
+  if (
+    loading.value ||
+    error.value ||
+    !visible.value.includes(header) ||
+    (!alreadyChosen && atCapacity.value)
+  ) {
+    checkbox.checked = alreadyChosen
+    return
+  }
+  if (!checkbox.checked) return deselect(header.sessionId)
+  if (alreadyChosen) return
   const copy = Object.freeze({ ...header })
   chosen.set(copy.sessionId, copy)
   try {
@@ -69,10 +89,10 @@ const cancel = useTemplateRef('cancel')
 const confirmation = shallowRef<QrImportHeader | null>(null)
 let generation = 0
 onBeforeUnmount(() => ++generation)
-function timestamp(ms: number) {
+function timestamp(ms: number, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
   return d(ms, {
     key: 'measurement',
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone,
     timeZoneName: 'longOffset',
     second: '2-digit',
   })
@@ -182,20 +202,32 @@ async function remove() {
       </button>
     </template>
     <template v-else>
-      <p role="status">
-        {{ qr('selected') }} · {{ selection.length }} / {{ qr('intervals') }} ·
-        {{ totalIntervals }} / {{ qr('other') }} · {{ other.length }}
+      <p role="status" class="selection-summary">
+        <span>{{ qr('selected') }} · {{ selection.length }} / {{ batchCsvLimits.maxRecords }}</span>
+        <span
+          >{{ qr('intervals') }} · {{ totalIntervals.toLocaleString(locale) }} /
+          {{ batchCsvLimits.maxInputIntervals.toLocaleString(locale) }}</span
+        >
+        <span>{{ qr('other') }} · {{ other.length }}</span>
+        <strong v-if="atCapacity">{{ qr('atCapacity') }}</strong>
       </p>
+      <button :disabled="!selection.length" @click="clearSelection">{{ qr('clear') }}</button>
+      <MeasurementQrCsv
+        :selection="selection"
+        :blocked="blocked || !!csvBlocked || !!intervalError"
+        :blocked-message="intervalError"
+      />
+      <button v-if="selection.length" @click="clearSelection">{{ qr('end') }}</button>
       <div v-for="h in other" :key="h.sessionId">
         <button @click="deselect(h.sessionId)">
-          {{ qr('remove') }} · {{ timestamp(h.startedAt) }} ·
+          {{ qr('remove') }} · {{ timestamp(h.startedAt, h.timeZone) }} ·
           {{ t('history.intervalOption', h.intervalMinutes) }} ·
+          <span v-if="intervalError"
+            >{{ qr('intervalCount', { count: h.intervalCount.toLocaleString(locale) }) }} ·
+          </span>
           {{ matchingKeys.get(h.sessionId)?.slice(0, 16) }}
         </button>
       </div>
-      <button :disabled="!selection.length" @click="clearSelection">{{ qr('clear') }}</button>
-      <MeasurementQrCsv :selection="selection" :blocked="blocked || !!csvBlocked" />
-      <button v-if="selection.length" @click="clearSelection">{{ qr('end') }}</button>
       <p v-if="!list.length">{{ qr('empty') }}</p>
       <ul v-else>
         <li v-for="h in visible" :key="h.entryId">
@@ -204,11 +236,20 @@ async function remove() {
             {{ qr('stored') }} {{ timestamp(h.savedAt) }}
           </p>
           <MeasurementHistorySummary :session="h" show-total />
-          <label
-            ><input type="checkbox" :checked="chosen.has(h.sessionId)" @change="select(h)" />{{
-              qr('select')
-            }}</label
-          >
+          <p v-if="intervalError && chosen.has(h.sessionId)">
+            {{ qr('intervalCount', { count: h.intervalCount.toLocaleString(locale) }) }}
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              :checked="chosen.has(h.sessionId)"
+              :disabled="atCapacity && !chosen.has(h.sessionId)"
+              @change="select(h, $event)"
+            />
+            {{ qr('select') }}
+          </label>
+          <p v-if="intervalError" class="interval-hint">{{ intervalError }}</p>
+          <p v-if="atCapacity && !chosen.has(h.sessionId)">{{ qr('atCapacity') }}</p>
           <p
             v-if="chosen.has(h.sessionId) && chosen.get(h.sessionId)?.entryId !== h.entryId"
             role="alert"
@@ -257,6 +298,14 @@ async function remove() {
 }
 li {
   padding-block: 0.8rem;
+}
+.selection-summary {
+  display: grid;
+  gap: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+label:not(:focus-within) + .interval-hint {
+  display: none;
 }
 dialog {
   max-width: min(30rem, 90vw);

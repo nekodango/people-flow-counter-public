@@ -37,11 +37,43 @@ def check(data, fmt):
     return checks
 
 
-def exercise_pages(page, ctx, url):
+def check_page_downloads(page, out, selected):
+    # Every copy has the same start and checkpoint as the 4h/1min source.
+    # Break ties by the full key derived independently from each original fixture ID.
+    keys = sorted(
+        'sid_' + hashlib.sha256(json.dumps(f'page-fixture-{n}').encode()).hexdigest()
+        for n in selected
+    )
+    for fmt in EXPECTED:
+        data = download(page, fmt, False, out/f'pages-{len(keys)}-{fmt}.png', batch=True)
+        assert b'page-fixture-' not in data
+        rows = list(csv.DictReader(data.decode('utf-8-sig').splitlines()))
+        summary = fmt == 'sessions'
+        count = 1 if summary else 241
+        assert len(rows) == count * len(keys)
+        fields = ('session_in', 'session_out', 'session_total') if summary else ('in_count', 'out_count', 'total_count')
+        for no, key in enumerate(keys, 1):
+            group = rows[(no - 1) * count:no * count]
+            assert all(r['session_key'] == key and r['record_no'] == str(no) for r in group)
+            assert all(r['interval_minutes'] == '1' for r in group)
+            if summary:
+                assert group[0]['interval_count'] == '241'
+            else:
+                assert [int(r['interval_no']) for r in group] == list(range(1, 242))
+            sums = tuple(sum(int(r[k]) for r in group) for k in (*fields, 'measured_ms', 'observed_ms'))
+            assert sums == CASES[1][1]
+        (out/f'pages-{len(keys)}-{fmt}.csv').write_bytes(data)
+
+
+def exercise_pages(page, ctx, url, out):
     # This context owns only synthetic results. Mutate its DB from a second tab.
     ctx.set_offline(False)
     editor = ctx.new_page()
     editor.goto(url + '/licenses/NOTICES.txt')
+    page.bring_to_front()
+    ctx.set_offline(True)
+    requests = []
+    page.on('request', lambda req: requests.append(req.url))
     editor.evaluate("""async () => {
       const opened = indexedDB.open('people-flow-counter');
       const db = await new Promise((ok, fail) => {
@@ -57,9 +89,9 @@ def exercise_pages(page, ctx, url):
       });
       let header, details;
       await update((hs, ds) => {
-        const get = hs.getAll();
+        const get = hs.get('測定-QR-20261208');
         get.onsuccess = () => {
-          header = get.result[0];
+          header = get.result;
           const child = ds.get(header.sessionId);
           child.onsuccess = () => { details = child.result };
         };
@@ -107,6 +139,7 @@ def exercise_pages(page, ctx, url):
                     selected += 1
             expect(history).to_contain_text(f'Selected measurements · {selected} /')
         if count == 41:
+            check_page_downloads(page, out, [40, 21, 20, 0])
             offpage = history.get_by_role('button', name='Deselect', exact=False)
             expect(offpage).to_have_count(3)
             offpage.first.click()
@@ -114,6 +147,8 @@ def exercise_pages(page, ctx, url):
             editor.evaluate('window.putFixture(41)')
             button(history, 'Refresh').click()
             expect(history).to_contain_text('Selected measurements · 3 /')
+            expect(checks).to_have_count(2)
+            check_page_downloads(page, out, [21, 20, 0])
             # Item 41 on the old last page is ID 0, despite the new first row.
             editor.evaluate('window.deleteFixture(0)')
             for fmt in EXPECTED:
@@ -134,6 +169,7 @@ def exercise_pages(page, ctx, url):
                 while button(history, 'Previous page').count():
                     button(history, 'Previous page').click()
                     expect(action).to_be_visible()
+    assert not requests
     editor.close()
 
 
@@ -200,7 +236,7 @@ def exercise(browser, url, frames, out, ja):
         assert all(m == 'open' or (m, d) == ('transaction', 'readonly')
                    for m, d in page.evaluate('window.historyCalls'))
         if not ja:
-            exercise_pages(page, ctx, url)
+            exercise_pages(page, ctx, url, out)
         return totals
     finally:
         ctx.close()

@@ -9,6 +9,7 @@ const props = defineProps<{
   header?: QrImportHeader
   selection?: readonly QrImportHeader[]
   blocked: boolean
+  blockedMessage?: string
 }>()
 const qr = useQrImportText()
 const { locale, t: globalText } = useI18n({ useScope: 'global' })
@@ -135,7 +136,7 @@ const {
     >
       {{ t(header ? 'open' : 'batch') }}
     </button>
-    <p v-if="props.blocked || qrWriteBusy">{{ t('blocked') }}</p>
+    <p v-if="props.blocked || qrWriteBusy" role="status">{{ blockedMessage || t('blocked') }}</p>
     <div v-if="open">
       <p>{{ t('privacy') }}</p>
       <label
