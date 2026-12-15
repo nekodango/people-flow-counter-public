@@ -1,6 +1,8 @@
 import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, it, expect, vi } from 'vitest'
+import MeasurementQrCsv from '@/components/MeasurementQrCsv.vue'
+import * as csv from '@/domain/measurementQrCsv'
 import MeasurementQrImportHistory from '@/components/MeasurementQrImportHistory.vue'
 import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggregation'
 import { qrHistory } from '@/presentation/measurementQrFixture'
@@ -156,3 +158,181 @@ it('drops the prepared copy when refreshing, switching the initial ID or confirm
   await button(view, 'Cancel').trigger('click')
   expect(view.text()).not.toContain('Save CSV')
 })
+
+it('hides stale rows during refresh and resets selection on a new history view', async () => {
+  await storage.saveQrImport(db, transfer, 123)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.find('li input').exists()).toBe(true))
+  await view.get('li input').setValue(true)
+  expect(view.text()).toContain('Selected measurements · 1')
+  let reject!: (e: Error) => void
+  vi.spyOn(storage, 'listQrImports').mockImplementationOnce(
+    () =>
+      new Promise((_, no) => {
+        reject = no
+      }),
+  )
+  await button(view, 'Refresh').trigger('click')
+  expect(view.find('li input').exists()).toBe(false)
+  expect(view.find('.csv').exists()).toBe(false)
+  await vi.waitFor(() => expect(reject).toBeTypeOf('function'))
+  reject(new Error('fixture'))
+  await vi.waitFor(() => expect(view.find('[role="alert"]').exists()).toBe(true))
+  expect(view.find('.csv').exists()).toBe(false)
+  await button(view, 'Refresh').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Selected measurements · 1'))
+  await view.setProps({ initialId: transfer.sessionId })
+  await vi.waitFor(() => expect(view.find('tbody').exists()).toBe(true))
+  await button(view, 'Back to list').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('Selected measurements · 0'))
+  await view.get('li input').setValue(true)
+  view.unmount()
+  const reopened = viewer()
+  await vi.waitFor(() => expect(reopened.text()).toContain('Selected measurements · 0'))
+})
+
+it('requires measurement totals when all selected saved QR results have no intervals', async () => {
+  vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+  const source = { ...aggregateMeasurementIntervals(qrHistory(0), 1), formatVersion: 1 as const }
+  for (const sessionId of ['zero-a', 'zero-b'])
+    await storage.saveQrImport(db, { ...source, sessionId }, 1)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(2))
+  for (const choice of view.findAll('li input')) await choice.setValue(true)
+  await button(view, 'Export selected measurements to CSV').trigger('click')
+  await view.get('.csv select').setValue('intervals')
+  await button(view, 'Prepare CSV').trigger('click')
+  await vi.waitFor(() => expect(view.text()).toContain('There are no intervals'))
+  expect(view.findAll('button').map((b) => b.text())).not.toContain('Save CSV')
+  await view.get('.csv select').setValue('sessions')
+  await button(view, 'Prepare CSV').trigger('click')
+  await vi.waitFor(() => expect(view.findAll('.csv ol li')).toHaveLength(2))
+  expect(view.get('.csv').text()).toContain('Data rows 2')
+})
+
+it.each(['ja', 'en'] as const)(
+  'shows the same Tokyo start across midnight in the list, off-page action and confirmation (%s)',
+  async (locale) => {
+    vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+    const history = qrHistory(5 / 3600, '2026-12-08T15:37:12.345Z', 'Asia/Tokyo')
+    const source = { ...aggregateMeasurementIntervals(history, 1), formatVersion: 1 as const }
+    for (let i = 0; i < 21; i++)
+      await storage.saveQrImport(db, { ...source, sessionId: 'clock-' + i }, 1)
+    const view = viewer(locale)
+    const ja = locale === 'ja'
+    await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(20))
+    const started = view.get('li dd').text()
+    expect(started).toContain(ja ? '2026/12/09 00時37分12秒' : 'Dec 9, 2026, 12:37:12 AM')
+    expect(started).toContain('GMT+09:00')
+    await view.get('li input').setValue(true)
+    await button(view, ja ? '次のページ' : 'Next page').trigger('click')
+    await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(1))
+    const remove = view
+      .findAll('button')
+      .find((b) => b.text().startsWith(ja ? '選択を解除' : 'Deselect'))
+    expect(remove?.text()).toContain(started)
+    await button(
+      view,
+      ja ? '選んだ計測をCSVに出力' : 'Export selected measurements to CSV',
+    ).trigger('click')
+    await button(view, ja ? 'CSVを準備' : 'Prepare CSV').trigger('click')
+    await vi.waitFor(() => expect(view.get('.csv ol dd').text()).toBe(started))
+  },
+)
+
+it('protects all 50 selections across pages and rejects a forced 51st change before hashing', async () => {
+  vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+  const empty = { ...aggregateMeasurementIntervals(qrHistory(0), 1), formatVersion: 1 as const }
+  for (let i = 0; i < 51; i++)
+    await storage.saveQrImport(db, { ...empty, sessionId: 'empty-' + i }, 1)
+  const hash = vi.spyOn(csv, 'qrSessionKey')
+  const view = viewer()
+  const choices = () => view.findAll<HTMLInputElement>('li input')
+  const selection = () => view.getComponent(MeasurementQrCsv).props('selection')!
+  for (let page = 0; page < 2; page++) {
+    await vi.waitFor(() => expect(choices()).toHaveLength(20))
+    for (const input of choices()) await input.setValue(true)
+    await button(view, 'Next page').trigger('click')
+  }
+  await vi.waitFor(() => expect(choices()).toHaveLength(11))
+  const last = choices()
+  for (const input of last.slice(0, 9)) await input.setValue(true)
+  expect(view.text()).toContain('Selected measurements · 49 / 50')
+  expect(last[10]!.element.disabled).toBe(false)
+  await last[9]!.setValue(true)
+  const firstFifty = selection()
+  expect(firstFifty).toHaveLength(50)
+  expect(view.text()).toContain('Selected measurements · 50 / 50')
+  expect(view.text()).toContain('Total intervals · 0 / 50,000')
+  expect(view.text()).toContain('Selected on other pages · 40')
+  expect(view.text()).toContain('Deselect one measurement')
+  expect(button(view, 'Export selected measurements to CSV').element.hasAttribute('disabled')).toBe(
+    false,
+  )
+  const extra = last[10]!.element
+  expect(extra.disabled).toBe(true)
+  extra.checked = true
+  extra.dispatchEvent(new Event('change', { bubbles: true }))
+  expect(extra.checked).toBe(false)
+  expect(selection()).toEqual(firstFifty)
+  expect(hash).toHaveBeenCalledTimes(50)
+  await last[9]!.setValue(false)
+  expect(extra.disabled).toBe(false)
+  await last[10]!.setValue(true)
+  expect(selection()).toHaveLength(50)
+  expect(selection().slice(0, 49)).toEqual(firstFifty.slice(0, 49))
+  expect(selection()[49]!.sessionId).not.toBe(firstFifty[49]!.sessionId)
+  await button(view, 'Previous page').trigger('click')
+  await vi.waitFor(() => expect(choices()).toHaveLength(20))
+  expect(choices().every((input) => input.element.checked && !input.element.disabled)).toBe(true)
+  await view
+    .findAll('button')
+    .find((b) => b.text().startsWith('Deselect'))!
+    .trigger('click')
+  expect(selection()).toHaveLength(49)
+  await button(view, 'Clear selection').trigger('click')
+  expect(selection()).toHaveLength(0)
+  expect(choices().every((input) => !input.element.checked)).toBe(true)
+})
+
+it.each(['ja', 'en'] as const)(
+  'checks individual and total interval limits using headers only (%s)',
+  async (locale) => {
+    const saved = await storage.saveQrImport(db, transfer, 1)
+    if (saved.status !== 'saved') throw new Error('fixture')
+    // Only the list headers are needed. The storage suite exercises actual 50,000-row transfers.
+    const headers = [49_999, 1, 1, 50_001].map((intervalCount, i) => ({
+      ...saved.header,
+      sessionId: 'limits-' + i,
+      entryId: crypto.randomUUID(),
+      intervalCount,
+    }))
+    vi.spyOn(storage, 'listQrImports').mockResolvedValue(headers)
+    const read = vi.spyOn(storage, 'getQrImport')
+    const view = viewer(locale)
+    await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(4))
+    const boxes = view.findAll('li input')
+    const action = () => view.get<HTMLButtonElement>('.csv button').element
+    await boxes[0]!.setValue(true)
+    expect(view.text()).toContain('49,999 / 50,000')
+    expect(action().disabled).toBe(false)
+    await boxes[1]!.setValue(true)
+    expect(view.text()).toContain('50,000 / 50,000')
+    expect(action().disabled).toBe(false)
+    await boxes[2]!.setValue(true)
+    expect(view.text()).toContain('50,001 / 50,000')
+    expect(view.text()).toContain(
+      locale === 'ja' ? '合計区間数が上限' : 'Total interval limit exceeded',
+    )
+    expect(action().disabled).toBe(true)
+    await boxes[2]!.setValue(false)
+    expect(action().disabled).toBe(false)
+    await button(view, locale === 'ja' ? '全解除' : 'Clear selection').trigger('click')
+    await boxes[3]!.setValue(true)
+    expect(view.text()).toContain(
+      locale === 'ja' ? '単件の上限（50,000区間）' : 'individual limit of 50,000 intervals',
+    )
+    expect(action().disabled).toBe(true)
+    expect(read).not.toHaveBeenCalled()
+  },
+)

@@ -21,6 +21,7 @@ const header = {
   savedAt: 1,
 } as const
 const output = {
+  records: [],
   chunks: [new Uint8Array([1, 2, 3])],
   bytes: 3,
   rows: 1,
@@ -228,3 +229,66 @@ it('explains an empty interval selection and keeps the chosen format', async () 
   expect(view.get('select').element.value).toBe('intervals')
   expect(button('Save CSV')).toBeUndefined()
 })
+
+it('requires fresh consent for interval gaps and releases selection-specific output', async () => {
+  const other = { ...header, sessionId: 'other' }
+  const empty = { ...header, intervalCount: 0 }
+  const records = [
+    { header: empty, sessionKey: 'sid_empty', recordNo: 1 },
+    { header: other, sessionKey: 'sid_live', recordNo: 2 },
+  ]
+  const read = vi
+    .spyOn(storage, 'readBatchQrCsv')
+    .mockResolvedValue({ ...output, records, zeroIntervalRecords: [1] })
+  const view = mount(MeasurementQrCsv, {
+    props: { selection: [empty, other], blocked: false },
+    global: createTestI18nGlobal('en'),
+  })
+  const button = (name: string) => view.findAll('button').find((b) => b.text() === name)!
+  await button('Export selected measurements to CSV').trigger('click')
+  await view.get('select').setValue('intervals')
+  async function prepare() {
+    await button('Prepare CSV').trigger('click')
+    await flushPromises()
+  }
+  await prepare()
+  expect(view.findAll('ol li code').map((item) => item.text())).toEqual(['sid_empty', 'sid_live'])
+  expect(view.text()).toContain('Measurements without intervals (1)')
+  expect(button('Save CSV').element.disabled).toBe(true)
+  await view.get('input').setValue(true)
+  await view.get('select').setValue('sessions')
+  await view.get('select').setValue('intervals')
+  await prepare()
+  expect(button('Save CSV').element.disabled).toBe(true)
+  await view.get('input').setValue(true)
+  await view.setProps({ selection: [other] })
+  expect(button('Save CSV')).toBeUndefined()
+  expect(urls.createObjectURL).not.toHaveBeenCalled()
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+it.each(['sessions', 'intervals'] as const)(
+  'offers no partial file after batch failure (%s)',
+  async (format) => {
+    const other = { ...header, sessionId: 'other' }
+    vi.spyOn(storage, 'readBatchQrCsv').mockRejectedValue(
+      new domain.QrCsvError('selection-changed'),
+    )
+    const view = mount(MeasurementQrCsv, {
+      props: { selection: [other, header], blocked: false },
+      global: createTestI18nGlobal('en'),
+    })
+    const button = (name: string) => view.findAll('button').find((b) => b.text() === name)!
+    const blob = vi.spyOn(globalThis, 'Blob')
+    await button('Export selected measurements to CSV').trigger('click')
+    await view.get('select').setValue(format)
+    await button('Prepare CSV').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('Could not match')
+    expect(button('Save CSV')).toBeUndefined()
+    expect(blob).not.toHaveBeenCalled()
+    expect(urls.createObjectURL).not.toHaveBeenCalled()
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled()
+    expect(document.querySelector('a[download]')).toBeNull()
+  },
+)

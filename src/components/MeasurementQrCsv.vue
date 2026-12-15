@@ -1,14 +1,31 @@
 <script setup lang="ts">
+import MeasurementHistorySummary from './MeasurementHistorySummary.vue'
 import { useI18n } from 'vue-i18n'
-import { qrCsvBusy, useSingleQrCsv } from '@/presentation/measurementQrCsv'
+import { qrCsvBusy, useQrCsv } from '@/presentation/measurementQrCsv'
 import { qrWriteBusy, useQrImportText } from '@/presentation/measurementQrImportUi'
 import type { QrImportHeader } from '@/types/measurementQrImport'
 
-const props = defineProps<{ header: QrImportHeader; blocked: boolean }>()
+const props = defineProps<{
+  header?: QrImportHeader
+  selection?: readonly QrImportHeader[]
+  blocked: boolean
+  blockedMessage?: string
+}>()
 const qr = useQrImportText()
-const { locale } = useI18n({ useScope: 'global' })
+const { locale, t: globalText } = useI18n({ useScope: 'global' })
 const messages = {
   ja: {
+    batch: '選んだ計測をCSVに出力',
+    measurements: '対象計測数',
+    record: '計測番号',
+    emptyRecords: '区間がない計測',
+    consent: '表示された計測番号に区間行がないことを確認しました',
+    oneInput: '単件の入力区間数が上限を超えています。選び直してください。',
+    totalInput: '選択全体の入力区間数が上限を超えています。選び直してください。',
+    recordsLimit: '選択件数が上限を超えています。選び直してください。',
+    rowsLimit: '出力行数が上限を超えています。選び直してください。',
+    bytesLimit: '出力バイト数が上限を超えています。選び直してください。',
+
     open: 'この計測をCSVに出力',
     key: '照合キー',
     keyError: '照合キーを計算できません。HTTPS対応ブラウザで詳細を再読み込みしてください。',
@@ -30,10 +47,9 @@ const messages = {
     time: '準備日時（UTC）',
     excel:
       'Excelでは大きな数が丸められる場合があります。元のCSVを保持し、数値列を文字列として取り込んでください。',
-    zero: '区間がありません。計測別（合計）を選ぶと1行を出力できます。',
+    zero: '区間がありません。計測別（合計）を選ぶと各計測を1行ずつ出力できます。',
     empty: '区間がない計測の合計1行です。',
-    limit: '試験版の区間数または出力サイズの上限を超えています。別の計測を選んでください。',
-    changed: '保存済みの計測を照合できません。詳細を開き直して選び直してください。',
+    changed: '保存済みの計測を照合できません。履歴を更新し、選択を解除して選び直してください。',
     failed: 'CSVを作成できません。端末の空き容量とブラウザの対応状況を確認し、再準備してください。',
     downloadError:
       'ダウンロードを要求できません。ブラウザのダウンロード設定を確認して再準備してください。',
@@ -41,6 +57,17 @@ const messages = {
     blocked: '計測・カメラ・復元・履歴操作が終わると出力できます。',
   },
   en: {
+    batch: 'Export selected measurements to CSV',
+    measurements: 'Measurements',
+    record: 'Record no.',
+    emptyRecords: 'Measurements without intervals',
+    consent: 'I understand that the listed records have no interval rows',
+    oneInput: 'One input exceeds the interval limit. Change your selection.',
+    totalInput: 'Selected inputs exceed the total interval limit. Change your selection.',
+    recordsLimit: 'Too many measurements. Change your selection.',
+    rowsLimit: 'Output row limit exceeded. Change your selection.',
+    bytesLimit: 'File size limit exceeded. Change your selection.',
+
     open: 'Export this measurement to CSV',
     key: 'Matching key',
     keyError:
@@ -63,11 +90,10 @@ const messages = {
     time: 'Prepared at (UTC)',
     excel:
       'Excel may round large numbers. Keep the original CSV and import numeric columns as text.',
-    zero: 'There are no intervals. Select By measurement (totals) to export one row.',
+    zero: 'There are no intervals. Select By measurement (totals) to export one row per measurement.',
     empty: 'One totals row for a measurement with no intervals.',
-    limit:
-      'This measurement exceeds the test interval or file size limit. Select another measurement.',
-    changed: 'Could not match the saved measurement. Reopen the details and select again.',
+    changed:
+      'Could not match the saved measurement. Refresh history, clear the selection and select again.',
     failed: 'Could not create the CSV. Check device space and browser support, then prepare again.',
     downloadError:
       'Could not request a download. Check browser download settings and prepare again.',
@@ -79,21 +105,38 @@ function t(key: keyof typeof messages.en) {
   return messages[locale.value === 'ja' ? 'ja' : 'en'][key]
 }
 
-const { key, keyFailed, open, format, ready, notice, readError, toggle, prepare, save, close } =
-  useSingleQrCsv(props)
+const {
+  done,
+  consent,
+  key,
+  keyFailed,
+  open,
+  format,
+  ready,
+  notice,
+  readError,
+  toggle,
+  prepare,
+  save,
+  close,
+} = useQrCsv(props)
 </script>
 <template>
-  <section class="csv" :aria-label="t('open')">
-    <p>{{ t('count') }} · {{ header.intervalCount }}</p>
+  <section class="csv" :aria-label="t(header ? 'open' : 'batch')">
+    <p v-if="header">{{ t('count') }} · {{ header.intervalCount }}</p>
     <details v-if="key">
       <summary>{{ t('key') }} · {{ key.slice(0, 16) }}…</summary>
       <code>{{ key }}</code>
     </details>
     <p v-if="keyFailed" role="status">{{ t('keyError') }}</p>
-    <button :aria-expanded="open" :disabled="props.blocked || qrWriteBusy || !key" @click="toggle">
-      {{ t('open') }}
+    <button
+      :aria-expanded="open"
+      :disabled="props.blocked || qrWriteBusy || !(key || selection?.length)"
+      @click="toggle"
+    >
+      {{ t(header ? 'open' : 'batch') }}
     </button>
-    <p v-if="props.blocked || qrWriteBusy">{{ t('blocked') }}</p>
+    <p v-if="props.blocked || qrWriteBusy" role="status">{{ blockedMessage || t('blocked') }}</p>
     <div v-if="open">
       <p>{{ t('privacy') }}</p>
       <label
@@ -110,11 +153,44 @@ const { key, keyFailed, open, format, ready, notice, readError, toggle, prepare,
           {{ ready.bytes }}
         </p>
         <p>{{ t('name') }} · {{ ready.name }}<br />{{ t('time') }} · {{ ready.preparedAt }}</p>
-        <p v-if="ready.empty">{{ t('empty') }}</p>
+        <template v-if="selection">
+          <p>{{ t('measurements') }} · {{ ready.records.length }}</p>
+          <ol>
+            <li v-for="{ header: h, sessionKey, recordNo } in ready.records" :key="sessionKey">
+              <strong>{{ t('record') }} {{ recordNo }}</strong>
+              <details>
+                <summary>{{ t('key') }} · {{ sessionKey.slice(0, 16) }}…</summary>
+                <code>{{ sessionKey }}</code>
+              </details>
+              <p>
+                {{ h.timeZone }} · {{ qr('revision') }} {{ h.revision }} ·
+                {{ globalText('history.intervalOption', h.intervalMinutes) }} · {{ t('count') }}
+                {{ h.intervalCount }}
+              </p>
+              <MeasurementHistorySummary :session="h" show-total />
+            </li>
+          </ol>
+          <p v-if="ready.zeroIntervalRecords.length">
+            {{ t('emptyRecords') }} ({{ ready.zeroIntervalRecords.length }}) · {{ t('record') }}
+            {{ ready.zeroIntervalRecords.join(', ') }}
+          </p>
+          <label v-if="ready.format === 'intervals' && ready.zeroIntervalRecords.length">
+            <input type="checkbox" v-model="consent" />{{ t('consent') }}
+          </label>
+        </template>
+        <p v-else-if="ready.zeroIntervalRecords.length">{{ t('empty') }}</p>
         <strong v-if="ready.hasLongIntegers">{{ t('excel') }}</strong>
       </div>
-      <p v-if="qrCsvBusy" role="status">{{ t('busy') }}</p>
-      <button v-if="ready" @click="save">{{ t('save') }}</button>
+      <p v-if="qrCsvBusy" role="status">
+        {{ t('busy') }} <span v-if="selection">{{ done }} / {{ selection.length }}</span>
+      </p>
+      <button
+        v-if="ready"
+        :disabled="ready.format === 'intervals' && !!ready.zeroIntervalRecords.length && !consent"
+        @click="save"
+      >
+        {{ t('save') }}
+      </button>
       <button v-else :disabled="qrCsvBusy" @click="prepare">{{ t('prepare') }}</button>
       <button @click="close">{{ t('discard') }}</button>
     </div>
@@ -125,6 +201,11 @@ const { key, keyFailed, open, format, ready, notice, readError, toggle, prepare,
 .csv {
   overflow-wrap: anywhere;
   margin-block: 1rem;
+}
+label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 button,
 select,

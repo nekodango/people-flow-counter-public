@@ -21,9 +21,12 @@ CASES = [
 DIGEST = 'ba2bbdc2189f0f29e3fde4f30af435ff4982bc4f7d9d7d00d77e7d2a5655ef69'
 
 
-def download(page, fmt, ja, capture=None):
+def download(page, fmt, ja, capture=None, batch=False):
     panel = page.locator('.csv')
-    button(panel, 'この計測をCSVに出力' if ja else 'Export this measurement to CSV').click()
+    action = 'この計測をCSVに出力' if ja else 'Export this measurement to CSV'
+    if batch:
+        action = '選んだ計測をCSVに出力' if ja else 'Export selected measurements to CSV'
+    button(panel, action).click()
     select = panel.get_by_role('combobox')
     expect(select).to_have_value('sessions')
     select.select_option(fmt)
