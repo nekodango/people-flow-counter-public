@@ -84,6 +84,7 @@ async function select(header: QrImportHeader, event: Event) {
     // Preparation retries the digest and reports failures before offering a file.
   }
 }
+const batchCsv = useTemplateRef('batchCsv')
 const dialog = useTemplateRef('dialog')
 const cancel = useTemplateRef('cancel')
 const confirmation = shallowRef<QrImportHeader | null>(null)
@@ -213,13 +214,19 @@ async function remove() {
       </p>
       <button :disabled="!selection.length" @click="clearSelection">{{ qr('clear') }}</button>
       <MeasurementQrCsv
+        ref="batchCsv"
         :selection="selection"
         :blocked="blocked || !!csvBlocked || !!intervalError"
         :blocked-message="intervalError"
       />
-      <button v-if="selection.length" @click="clearSelection">{{ qr('end') }}</button>
+      <button
+        v-if="selection.length"
+        @click="!batchCsv?.isPrepareRetap($event) && clearSelection()"
+      >
+        {{ qr('end') }}
+      </button>
       <div v-for="h in other" :key="h.sessionId">
-        <button @click="deselect(h.sessionId)">
+        <button @click="!batchCsv?.isPrepareRetap($event) && deselect(h.sessionId)">
           {{ qr('remove') }} · {{ timestamp(h.startedAt, h.timeZone) }} ·
           {{ t('history.intervalOption', h.intervalMinutes) }} ·
           <span v-if="intervalError"

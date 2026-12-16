@@ -21,7 +21,7 @@ const header = {
   savedAt: 1,
 } as const
 const output = {
-  records: [],
+  records: [{ header, sessionKey: 'sid_' + 'a'.repeat(64), recordNo: 1 }],
   chunks: [new Uint8Array([1, 2, 3])],
   bytes: 3,
   rows: 1,
@@ -252,8 +252,27 @@ it('requires fresh consent for interval gaps and releases selection-specific out
     await flushPromises()
   }
   await prepare()
+  const details = view.get<HTMLDetailsElement>('details')
+  expect(details.element.open).toBe(false)
+  expect(view.get('[role="status"]').text()).toBe('CSV ready')
+  expect(view.get('.review').text()).toContain('Measurements 2')
+  expect(view.text()).toContain('refresh the list')
+  expect(view.text()).not.toContain('refresh the details')
+  await details.get('summary').trigger('click')
+  expect(details.element.open).toBe(true)
+  expect(view.findAll('ol li strong').map((item) => item.text())).toEqual([
+    'Record no. 1',
+    'Record no. 2',
+  ])
+  for (const key of view.findAll<HTMLDetailsElement>('ol details')) {
+    await key.get('summary').trigger('click')
+    expect(key.element.open).toBe(true)
+  }
   expect(view.findAll('ol li code').map((item) => item.text())).toEqual(['sid_empty', 'sid_live'])
-  expect(view.text()).toContain('Measurements without intervals (1)')
+  expect(view.get('.review').text()).toContain('Measurements without intervals (1) · Record no. 1')
+  // Dispatch directly past the native disabled state to exercise the handler as well.
+  button('Save CSV').element.dispatchEvent(new MouseEvent('click'))
+  expect(urls.createObjectURL).not.toHaveBeenCalled()
   expect(button('Save CSV').element.disabled).toBe(true)
   await view.get('input').setValue(true)
   await view.get('select').setValue('sessions')
@@ -264,7 +283,20 @@ it('requires fresh consent for interval gaps and releases selection-specific out
   await view.setProps({ selection: [other] })
   expect(button('Save CSV')).toBeUndefined()
   expect(urls.createObjectURL).not.toHaveBeenCalled()
-  expect(read).toHaveBeenCalledTimes(2)
+  await view.setProps({ selection: [other, empty] })
+  for (let i = 0; i < 2; i++) {
+    await button('Export selected measurements to CSV').trigger('click')
+    await view.get('select').setValue('intervals')
+    await prepare()
+    expect(button('Save CSV').element.disabled).toBe(true)
+    expect(view.get('input').element.checked).toBe(false)
+    await view.get('input').setValue(true)
+    expect(button('Save CSV').element.disabled).toBe(false)
+    if (!i) await button('Discard').trigger('click')
+  }
+  expect(read).toHaveBeenCalledTimes(4)
+  button('Save CSV').element.click()
+  expect(urls.createObjectURL).toHaveBeenCalledTimes(1)
 })
 
 it.each(['sessions', 'intervals'] as const)(
@@ -292,3 +324,41 @@ it.each(['sessions', 'intervals'] as const)(
     expect(document.querySelector('a[download]')).toBeNull()
   },
 )
+
+it('ignores a second tap on Prepare but accepts an explicit save synchronously', async () => {
+  const { button } = await panel()
+  const tap = { detail: 1, clientX: 80, clientY: 350 }
+  button('Prepare CSV').element.dispatchEvent(new MouseEvent('click', tap))
+  await flushPromises()
+  button('Save CSV').element.dispatchEvent(new MouseEvent('click', tap))
+  expect(urls.createObjectURL).not.toHaveBeenCalled()
+  button('Save CSV').element.dispatchEvent(new MouseEvent('click', { ...tap, clientY: 450 }))
+  expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1)
+})
+
+it.each(['hidden', 'pagehide'])('requires a fresh copy after resuming from %s', async (event) => {
+  const { button, view } = await panel()
+  await button('Prepare CSV').trigger('click')
+  await flushPromises()
+  expect(view.get('.snapshot').text()).toContain('sid_aaaaaaaaaaaa…')
+  expect(view.get('.review').text()).toContain('sync to the cloud when you reconnect')
+  expect(view.text()).toContain('refresh the details')
+  if (event === 'hidden') {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+  } else {
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pageshow'))
+  }
+  await flushPromises()
+  expect(button('Save CSV')).toBeUndefined()
+  await button('Export this measurement to CSV').trigger('click')
+  expect(button('Save CSV')).toBeUndefined()
+  await button('Prepare CSV').trigger('click')
+  await flushPromises()
+  expect(button('Save CSV')).toBeDefined()
+  expect(storage.readSingleQrCsv).toHaveBeenCalledTimes(2)
+  expect(urls.createObjectURL).not.toHaveBeenCalled()
+})
