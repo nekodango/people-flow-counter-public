@@ -1,5 +1,5 @@
 import { qrError, qrImportListRevision, qrWriteBusy } from './measurementQrImportUi'
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { qrSessionKey, QrCsvError, type QrCsvFormat } from '@/domain/measurementQrCsv'
 import { CsvInputLimit, readBatchQrCsv, readSingleQrCsv } from '@/storage/measurementQrCsv'
 import type { QrImportHeader } from '@/types/measurementQrImport'
@@ -179,14 +179,15 @@ export function useQrCsv(
       }
     }
   }
+  const canSave = computed(() => {
+    const copy = ready.value
+    return (
+      !!copy && (copy.format !== 'intervals' || !copy.zeroIntervalRecords.length || consent.value)
+    )
+  })
   function save() {
     const copy = ready.value
-    if (
-      !copy ||
-      blocked() ||
-      (copy.format === 'intervals' && copy.zeroIntervalRecords.length && !consent.value)
-    )
-      return
+    if (!copy || blocked() || !canSave.value) return
     invalidate()
     try {
       requestCsvDownload(copy)
@@ -220,6 +221,7 @@ export function useQrCsv(
     readError,
     toggle,
     prepare,
+    canSave,
     save,
     close,
   }

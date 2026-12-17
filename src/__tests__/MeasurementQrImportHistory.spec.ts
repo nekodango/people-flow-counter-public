@@ -147,11 +147,15 @@ it('drops the prepared copy when refreshing, switching the initial ID or confirm
   await button(view, 'Refresh').trigger('click')
   expect(view.text()).not.toContain('Save CSV')
   await prepare()
+  await view.get('.csv summary').trigger('click')
+  expect(view.get<HTMLDetailsElement>('.csv details').element.open).toBe(true)
   const oldKey = view.get('.csv code').text()
   await view.setProps({ initialId: other.sessionId })
   expect(view.text()).not.toContain(oldKey)
   expect(view.text()).not.toContain('Save CSV')
   await prepare()
+  await view.get('.csv summary').trigger('click')
+  expect(view.get<HTMLDetailsElement>('.csv details').element.open).toBe(true)
   expect(view.get('.csv code').text()).not.toBe(oldKey)
   await button(view, 'Delete QR result').trigger('click')
   expect(view.find('.csv').exists()).toBe(false)
@@ -206,7 +210,10 @@ it('requires measurement totals when all selected saved QR results have no inter
   expect(view.findAll('button').map((b) => b.text())).not.toContain('Save CSV')
   await view.get('.csv select').setValue('sessions')
   await button(view, 'Prepare CSV').trigger('click')
-  await vi.waitFor(() => expect(view.findAll('.csv ol li')).toHaveLength(2))
+  await vi.waitFor(() => expect(view.find('.csv summary').exists()).toBe(true))
+  await view.get('.csv summary').trigger('click')
+  expect(view.get<HTMLDetailsElement>('.csv details').element.open).toBe(true)
+  expect(view.findAll('.csv ol li')).toHaveLength(2)
   expect(view.get('.csv').text()).toContain('Data rows 2')
 })
 
@@ -236,7 +243,10 @@ it.each(['ja', 'en'] as const)(
       ja ? '選んだ計測をCSVに出力' : 'Export selected measurements to CSV',
     ).trigger('click')
     await button(view, ja ? 'CSVを準備' : 'Prepare CSV').trigger('click')
-    await vi.waitFor(() => expect(view.get('.csv ol dd').text()).toBe(started))
+    await vi.waitFor(() => expect(view.find('.csv summary').exists()).toBe(true))
+    await view.get('.csv summary').trigger('click')
+    expect(view.get<HTMLDetailsElement>('.csv details').element.open).toBe(true)
+    expect(view.get('.csv ol dd').text()).toBe(started)
   },
 )
 
@@ -336,3 +346,87 @@ it.each(['ja', 'en'] as const)(
     expect(read).not.toHaveBeenCalled()
   },
 )
+
+async function prepareWithTap(clientX: number, clientY: number, mixed = false) {
+  vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+  const second = mixed ? aggregateMeasurementIntervals(qrHistory(0), 1) : transfer
+  await storage.saveQrImport(db, transfer, 1)
+  await storage.saveQrImport(db, { ...second, formatVersion: 1, sessionId: 'second' }, 2)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(2))
+  for (const choice of view.findAll('li input')) await choice.setValue(true)
+  await button(view, 'Export selected measurements to CSV').trigger('click')
+  if (mixed) await view.get('.csv select').setValue('intervals')
+  return tapPrepare(view, clientX, clientY)
+}
+
+async function tapPrepare(view: VueWrapper, clientX: number, clientY: number) {
+  const click = (el: Element, detail: number, x = clientX) =>
+    el.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX: x, clientY }),
+    )
+  click(button(view, 'Prepare CSV').element, 1)
+  await vi.waitFor(() => expect(view.find('.csv .save').exists()).toBe(true))
+  return { view, click }
+}
+
+it('keeps the prepared batch on a repeat tap but allows keyboard activation of Finish', async () => {
+  const { view, click } = await prepareWithTap(80, 606)
+  const finish = button(view, 'Finish batch export').element
+  click(finish, 2)
+  await view.vm.$nextTick()
+  expect(view.text()).toContain('Selected measurements · 2')
+  expect(view.find('.csv .save').exists()).toBe(true)
+  click(finish, 0)
+  await view.vm.$nextTick()
+  expect(view.text()).toContain('Selected measurements · 0')
+})
+
+it.each([
+  ['label', 80],
+  ['checkbox', 26],
+] as const)('blocks accidental consent on the %s but allows a distinct tap', async (target, x) => {
+  const { view, click } = await prepareWithTap(x, 412, true)
+  const consent = view.get<HTMLInputElement>('.csv input')
+  const control = target === 'label' ? view.get('.csv label:has(input)').element : consent.element
+  click(control, 2)
+  await view.vm.$nextTick()
+  expect(consent.element.checked).toBe(false)
+  expect(view.get<HTMLButtonElement>('.csv .save').element.disabled).toBe(true)
+  click(control, 1, x + 24)
+  await view.vm.$nextTick()
+  expect(consent.element.checked).toBe(true)
+  expect(view.get<HTMLButtonElement>('.csv .save').element.disabled).toBe(false)
+})
+
+it('protects an off-page selection from a Prepare retap but allows keyboard deselection', async () => {
+  vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+  for (let i = 0; i < 21; i++)
+    await storage.saveQrImport(db, { ...transfer, sessionId: 'page-' + i }, i)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(20))
+  await view.get('li input').setValue(true)
+  await button(view, 'Next page').trigger('click')
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(1))
+  await view.get('li input').setValue(true)
+  await button(view, 'Export selected measurements to CSV').trigger('click')
+  const { click } = await tapPrepare(view, 80, 640)
+  const selection = () => view.getComponent(MeasurementQrCsv).props('selection')!
+  const original = selection()
+  const key = await csv.qrSessionKey(original[0]!.sessionId)
+  const remove = view.findAll('button').find((b) => b.text().startsWith('Deselect ·'))!
+  expect(remove.text()).toContain(key.slice(0, 16))
+  click(remove.element, 2)
+  await view.vm.$nextTick()
+  expect(selection()).toHaveLength(2)
+  expect(selection()).toEqual(original)
+  expect(view.get('.selection-summary').text()).toContain('Selected on other pages · 1')
+  expect(view.get('.snapshot').text()).toContain('Measurements 2')
+  expect(view.get('.records').text()).toContain(key)
+  expect(view.find('.csv .save').exists()).toBe(true)
+  click(remove.element, 0)
+  await view.vm.$nextTick()
+  expect(selection()).toEqual(original.slice(1))
+  expect(view.get('.selection-summary').text()).toContain('Selected on other pages · 0')
+  expect(view.find('.csv .save').exists()).toBe(false)
+})

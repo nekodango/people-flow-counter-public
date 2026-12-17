@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import MeasurementHistorySummary from './MeasurementHistorySummary.vue'
 import { useI18n } from 'vue-i18n'
 import { qrCsvBusy, useQrCsv } from '@/presentation/measurementQrCsv'
@@ -12,7 +13,7 @@ const props = defineProps<{
   blockedMessage?: string
 }>()
 const qr = useQrImportText()
-const { locale, t: globalText } = useI18n({ useScope: 'global' })
+const { locale, d, t: globalText } = useI18n({ useScope: 'global' })
 const messages = {
   ja: {
     batch: '選んだ計測をCSVに出力',
@@ -37,19 +38,29 @@ const messages = {
     busy: '保存済みの計測を確認しています…',
     discard: '破棄',
     save: 'CSVを保存',
+    ready: 'CSVの準備ができました',
+    snapshot: '準備時点のコピー',
     privacy:
-      'CSVは端末内で作成します。時刻・人数・照合キーを含み、別の出力と照合できます。履歴を削除しても保存先のコピーは残り、クラウド等に同期されることがあります。',
-    snapshot:
-      '準備時点のコピーです。最新の内容が必要なら、詳細を再読み込みして準備し直してください。',
+      '端末で作成するCSVには時刻・人数・照合キーが含まれ、別の出力と照合できます。アプリの履歴を削除しても保存先のコピーは残ります。',
+    destination: '保存先を事前に確認してください。',
+    sync: '保存先によっては通信復旧後にクラウドと同期されます。',
+    refresh: '最新の内容が必要な場合は、詳細を再読み込みして再準備してください。',
+    refreshList:
+      '最新の内容が必要な場合は、一覧を更新し、必要に応じて選択を解除して選び直し、再準備してください。',
+    batchKeyError:
+      '照合キーを計算できません。HTTPS対応ブラウザで一覧を更新し、必要に応じて選び直して再準備してください。',
+    order: 'CSVの出力順で確認',
+    numbering: '計測番号は今回の出力内だけで有効です。保存順や選択順とは異なる場合があります。',
     rows: 'データ行数',
-    bytes: 'バイト数',
     name: 'ファイル名',
     time: '準備日時（UTC）',
     excel:
-      'Excelでは大きな数が丸められる場合があります。元のCSVを保持し、数値列を文字列として取り込んでください。',
+      '個々の値または合計が16桁以上です。Excelでの取り込みや数値から文字列への変換で桁が変わる場合があります。CSV原本を保管し、長い整数は最初から文字列として取り込んでください。厳密な集計には整数演算を使ってください。',
     zero: '区間がありません。計測別（合計）を選ぶと各計測を1行ずつ出力できます。',
     empty: '区間がない計測の合計1行です。',
-    changed: '保存済みの計測を照合できません。履歴を更新し、選択を解除して選び直してください。',
+    changed:
+      '保存済みの計測を照合できません。一覧を更新し、選択を解除して選び直し、再準備してください。',
+    singleChanged: '保存済みの計測を照合できません。詳細を再読み込みして再準備してください。',
     failed: 'CSVを作成できません。端末の空き容量とブラウザの対応状況を確認し、再準備してください。',
     downloadError:
       'ダウンロードを要求できません。ブラウザのダウンロード設定を確認して再準備してください。',
@@ -80,20 +91,30 @@ const messages = {
     busy: 'Checking the saved measurement…',
     discard: 'Discard',
     save: 'Save CSV',
+    ready: 'CSV ready',
+    snapshot: 'Copy as of preparation',
     privacy:
-      'CSV files are created on this device. Times, counts and the matching key can be linked to other exports. Deleting history leaves the saved copy, which may sync to cloud storage.',
-    snapshot:
-      'This is a copy as of preparation. Refresh the details and prepare again for the latest data.',
+      'Created on this device. Times, counts and matching keys can be linked to other exports. Deleting app history leaves the saved copy.',
+    destination: 'Check the destination before saving.',
+    sync: 'Depending on the destination, the file may sync to the cloud when you reconnect.',
+    refresh: 'For current data, refresh the details and prepare again.',
+    refreshList:
+      'For current data, refresh the list, clear and reselect if needed, then prepare again.',
+    batchKeyError:
+      'Could not calculate the matching key. Refresh the list in an HTTPS-enabled browser, reselect if needed and prepare again.',
+    order: 'Review in CSV order',
+    numbering:
+      'Record numbers apply only to this export. The order may differ from the save or selection order.',
     rows: 'Data rows',
-    bytes: 'Bytes',
     name: 'File name',
     time: 'Prepared at (UTC)',
     excel:
-      'Excel may round large numbers. Keep the original CSV and import numeric columns as text.',
+      'An individual value or total has 16 or more digits. Excel may round numbers on import or when converting them to text. Keep the original CSV and import long integers as text from the start. Use integer arithmetic for exact totals.',
     zero: 'There are no intervals. Select By measurement (totals) to export one row per measurement.',
     empty: 'One totals row for a measurement with no intervals.',
     changed:
-      'Could not match the saved measurement. Refresh history, clear the selection and select again.',
+      'Could not match the saved measurement. Refresh the list, clear the selection, reselect and prepare again.',
+    singleChanged: 'Could not match the saved measurement. Refresh the details and prepare again.',
     failed: 'Could not create the CSV. Check device space and browser support, then prepare again.',
     downloadError:
       'Could not request a download. Check browser download settings and prepare again.',
@@ -117,9 +138,72 @@ const {
   readError,
   toggle,
   prepare,
+  canSave,
   save,
   close,
 } = useQrCsv(props)
+
+function noticeText(message: NonNullable<typeof notice.value>) {
+  if (message === 'keyError' && props.selection) return t('batchKeyError')
+  if (message === 'changed' && props.header) return t('singleChanged')
+  return t(message)
+}
+
+const single = computed(() =>
+  ready.value?.records.length === 1 ? ready.value.records[0] : undefined,
+)
+const opener = useTemplateRef('opener')
+const prepareButton = useTemplateRef('prepareButton')
+const review = useTemplateRef('review')
+let startY = 0
+let keyboard = false
+let lastTap: { x: number; y: number; until: number } | undefined
+
+function prepareAndReview(event: MouseEvent) {
+  startY = window.scrollY
+  keyboard = event.detail === 0
+  lastTap = keyboard ? undefined : { x: event.clientX, y: event.clientY, until: 0 }
+  void prepare()
+}
+
+// Check the user's position before rendering the copy can trigger scroll anchoring.
+watch(ready, async (copy) => {
+  if (!copy) return
+  if (lastTap) lastTap.until = performance.now() + 600
+  if (
+    window.scrollY !== startY ||
+    (document.activeElement !== document.body && document.activeElement !== prepareButton.value)
+  )
+    return
+  await nextTick()
+  if (ready.value !== copy || !review.value) return
+  if (keyboard) review.value.focus({ preventScroll: true })
+  const { top, bottom } = review.value.getBoundingClientRect()
+  if (top < 0 || bottom > window.innerHeight - 12) review.value.scrollIntoView({ block: 'start' })
+})
+
+// The review can scroll a different control under the original Prepare tap.
+function isPrepareRetap(event: MouseEvent) {
+  return (
+    !!ready.value &&
+    event.detail > 0 &&
+    !!lastTap &&
+    performance.now() < lastTap.until &&
+    Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 24
+  )
+}
+
+defineExpose({ isPrepareRetap })
+
+function guardConsent(event: MouseEvent) {
+  // Cancel both label forwarding and the default action of a direct checkbox click.
+  if (isPrepareRetap(event)) event.preventDefault()
+}
+
+function discard() {
+  close()
+  opener.value?.focus()
+}
 </script>
 <template>
   <section class="csv" :aria-label="t(header ? 'open' : 'batch')">
@@ -130,6 +214,7 @@ const {
     </details>
     <p v-if="keyFailed" role="status">{{ t('keyError') }}</p>
     <button
+      ref="opener"
       :aria-expanded="open"
       :disabled="props.blocked || qrWriteBusy || !(key || selection?.length)"
       @click="toggle"
@@ -138,23 +223,83 @@ const {
     </button>
     <p v-if="props.blocked || qrWriteBusy" role="status">{{ blockedMessage || t('blocked') }}</p>
     <div v-if="open">
-      <p>{{ t('privacy') }}</p>
-      <label
-        >{{ t('format') }}
+      <label class="format">
+        {{ t('format') }}
         <select v-model="format">
           <option value="sessions">{{ t('sessions') }}</option>
           <option value="intervals">{{ t('intervals') }}</option>
-        </select></label
-      >
-      <div v-if="ready" role="status">
-        <p>{{ t('snapshot') }}</p>
-        <p>
-          {{ t(ready.format) }} · {{ t('rows') }} {{ ready.rows }} · {{ t('bytes') }}
-          {{ ready.bytes }}
-        </p>
-        <p>{{ t('name') }} · {{ ready.name }}<br />{{ t('time') }} · {{ ready.preparedAt }}</p>
-        <template v-if="selection">
-          <p>{{ t('measurements') }} · {{ ready.records.length }}</p>
+        </select>
+      </label>
+      <div ref="review" class="review" tabindex="-1">
+        <div role="status">
+          <strong v-if="ready">{{ t('ready') }}</strong>
+        </div>
+        <div v-if="ready" class="snapshot">
+          <strong>
+            {{ t(ready.format) }} · {{ t('measurements') }} {{ ready.records.length }}
+          </strong>
+          <div>{{ t('rows') }} {{ ready.rows }} · {{ ready.bytes.toLocaleString(locale) }} B</div>
+          <template v-if="single">
+            <div>
+              {{
+                d(single.header.startedAt, {
+                  key: 'measurement',
+                  timeZone: single.header.timeZone,
+                  timeZoneName: 'longOffset',
+                  second: '2-digit',
+                })
+              }}
+              ·
+              {{ globalText('history.intervalOption', single.header.intervalMinutes) }}
+            </div>
+            <div>{{ t('key') }} · {{ single.sessionKey.slice(0, 16) }}…</div>
+          </template>
+          {{ t('snapshot') }}
+        </div>
+        <div class="privacy">
+          <p>{{ t('privacy') }}</p>
+          <p>
+            <strong>{{ t('destination') }}</strong> {{ t('sync') }}
+          </p>
+        </div>
+        <template v-if="ready">
+          <strong v-if="ready.hasLongIntegers" class="warning">{{ t('excel') }}</strong>
+          <template v-if="selection">
+            <p v-if="ready.zeroIntervalRecords.length">
+              {{ t('emptyRecords') }} ({{ ready.zeroIntervalRecords.length }}) · {{ t('record') }}
+              {{ ready.zeroIntervalRecords.join(', ') }}
+            </p>
+            <label
+              v-if="ready.format === 'intervals' && ready.zeroIntervalRecords.length"
+              @click="guardConsent"
+            >
+              <input type="checkbox" v-model="consent" />{{ t('consent') }}
+            </label>
+          </template>
+          <p v-else-if="ready.zeroIntervalRecords.length">{{ t('empty') }}</p>
+        </template>
+        <div class="actions">
+          <button
+            v-if="ready"
+            class="save"
+            :disabled="!canSave"
+            @click="!isPrepareRetap($event) && save()"
+          >
+            {{ t('save') }}
+          </button>
+          <button v-else ref="prepareButton" :disabled="qrCsvBusy" @click="prepareAndReview">
+            {{ t('prepare') }}
+          </button>
+          <button @click="discard">{{ t('discard') }}</button>
+        </div>
+      </div>
+      <p v-if="qrCsvBusy" role="status">
+        {{ t('busy') }} <span v-if="selection">{{ done }} / {{ selection.length }}</span>
+      </p>
+      <template v-if="ready">
+        <details v-if="selection" class="records">
+          <summary>{{ t('order') }} ({{ ready.records.length }})</summary>
+          <p>{{ t('numbering') }}</p>
           <ol>
             <li v-for="{ header: h, sessionKey, recordNo } in ready.records" :key="sessionKey">
               <strong>{{ t('record') }} {{ recordNo }}</strong>
@@ -170,47 +315,79 @@ const {
               <MeasurementHistorySummary :session="h" show-total />
             </li>
           </ol>
-          <p v-if="ready.zeroIntervalRecords.length">
-            {{ t('emptyRecords') }} ({{ ready.zeroIntervalRecords.length }}) · {{ t('record') }}
-            {{ ready.zeroIntervalRecords.join(', ') }}
-          </p>
-          <label v-if="ready.format === 'intervals' && ready.zeroIntervalRecords.length">
-            <input type="checkbox" v-model="consent" />{{ t('consent') }}
-          </label>
-        </template>
-        <p v-else-if="ready.zeroIntervalRecords.length">{{ t('empty') }}</p>
-        <strong v-if="ready.hasLongIntegers">{{ t('excel') }}</strong>
-      </div>
-      <p v-if="qrCsvBusy" role="status">
-        {{ t('busy') }} <span v-if="selection">{{ done }} / {{ selection.length }}</span>
-      </p>
-      <button
-        v-if="ready"
-        :disabled="ready.format === 'intervals' && !!ready.zeroIntervalRecords.length && !consent"
-        @click="save"
-      >
-        {{ t('save') }}
-      </button>
-      <button v-else :disabled="qrCsvBusy" @click="prepare">{{ t('prepare') }}</button>
-      <button @click="close">{{ t('discard') }}</button>
+        </details>
+        <p>{{ t('name') }} · {{ ready.name }}<br />{{ t('time') }} · {{ ready.preparedAt }}</p>
+        <p>{{ t(selection ? 'refreshList' : 'refresh') }}</p>
+      </template>
     </div>
-    <p v-if="notice || readError" role="status">{{ notice ? t(notice) : qr(readError) }}</p>
+    <p v-if="notice || readError" role="status">
+      {{ notice ? noticeText(notice) : qr(readError) }}
+    </p>
   </section>
 </template>
 <style scoped>
 .csv {
   overflow-wrap: anywhere;
   margin-block: 1rem;
+  line-height: 1.5;
+}
+.review {
+  scroll-margin-top: 1rem;
+  margin-block: 0.75rem;
+}
+.snapshot {
+  background: #eff6ff;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.privacy p {
+  margin-block: 0.5rem;
+}
+.warning {
+  display: block;
+  color: #92400e;
+}
+.actions,
+label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.actions {
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+}
+.save {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: white;
 }
 label {
-  display: inline-flex;
-  align-items: center;
   min-height: 44px;
+  margin-top: 0.5rem;
+}
+.format {
+  flex-wrap: wrap;
 }
 button,
-select,
+select {
+  min-width: min(8rem, 100%);
+  max-width: 100%;
+}
 summary {
   min-height: 44px;
-  margin-inline-end: 0.5rem;
+  cursor: pointer;
+  padding-block: 0.6rem;
+  color: #1d4ed8;
+}
+ol {
+  list-style: none;
+  padding: 0;
+}
+li {
+  border-top: 1px solid #cbd5e1;
+  padding-block: 0.75rem;
 }
 </style>
