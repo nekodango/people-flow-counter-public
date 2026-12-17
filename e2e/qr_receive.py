@@ -41,6 +41,7 @@ def check_bundle(directory, enabled):
     scripts = [f.read_text() for f in (directory / "assets").glob("*.js")]
     for marker in (
         "Export selected measurements to CSV", "選んだ計測をCSVに出力",
+        "How to check where files are saved", "保存先の確認方法",
         "Prepare CSV", "interval_no,local_date,local_hour", "この計測をCSVに出力", "Export this measurement to CSV",
         "Device storage is unavailable.", "Saved QR results", "QR storage requires v2",
         "Run QR scan diagnostics", "QR diagnostic frame unavailable", "High-resolution test mode",
