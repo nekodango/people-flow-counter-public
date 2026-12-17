@@ -420,7 +420,7 @@ Tyche-i — Samuel Neves and Filipe Araujo
 Code emitted by the build tools
 ===============================
 
-Vite 8.2.4 — module preload helpers — https://github.com/vitejs/vite
+Vite 8.2.6 — module preload helpers — https://github.com/vitejs/vite
 # Vite core license
 Vite is released under the MIT license:
 
@@ -488,7 +488,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Rolldown 1.2.5 — JavaScript runtime helpers — https://github.com/rolldown/rolldown
+Rolldown 1.2.19 — JavaScript runtime helpers — https://github.com/rolldown/rolldown
 MIT License
 
 Copyright (c) 2024-present VoidZero Inc. & Contributors
