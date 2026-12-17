@@ -316,6 +316,9 @@ async function remove() {
 li {
   padding-block: 0.8rem;
 }
+li button {
+  min-width: min(8rem, 100%);
+}
 .selection-summary {
   display: grid;
   gap: 0.25rem;

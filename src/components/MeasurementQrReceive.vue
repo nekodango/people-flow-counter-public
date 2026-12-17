@@ -218,12 +218,16 @@ onBeforeUnmount(() => {
 <template>
   <div class="reader">
     <p>{{ qr('retention') }}</p>
-    <label>
+    <label class="capture-mode">
       {{ qr('mode') }}
       <select v-model="cameraMode" :disabled="scanning || blocked">
         <option value="normal">{{ qr('normal') }}</option>
         <option value="high-resolution">{{ qr('highResolution') }}</option>
       </select>
+      <!-- Native options cannot wrap. Keep the full value visible without announcing it twice. -->
+      <span v-if="cameraMode === 'high-resolution'" class="mode-description" aria-hidden="true">
+        {{ qr('highResolution') }}
+      </span>
     </label>
     <video ref="video" v-show="scanning" playsinline muted :aria-label="qr('preview')"></video>
     <p v-if="scanning && usedFallback" role="status">{{ qr('fallback') }}</p>
@@ -275,6 +279,24 @@ onBeforeUnmount(() => {
   padding: 1rem;
   border-radius: 0.75rem;
   overflow-wrap: anywhere;
+}
+.capture-mode {
+  display: block;
+  container-type: inline-size;
+}
+.capture-mode select {
+  display: block;
+  max-width: 100%;
+  margin-block: 0.5rem;
+}
+.mode-description {
+  display: block;
+  text-wrap: balance;
+}
+@container (min-width: 26em) {
+  .mode-description {
+    display: none;
+  }
 }
 video {
   display: block;
