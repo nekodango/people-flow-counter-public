@@ -32,6 +32,23 @@ const messages = {
     keyError: '照合キーを計算できません。HTTPS対応ブラウザで詳細を再読み込みしてください。',
     count: '区間数',
     format: '出力形式',
+    locationHelp: '保存先の確認方法',
+    beforePreparing:
+      'CSVの準備前にブラウザの保存先を確認してください。変更はほかのサイトからのダウンロードにも適用されます。項目は端末やバージョンにより異なります。',
+    restoreSettings: '変更前の設定を控えておくと、保存先でCSVを確認してから元に戻せます。',
+    safari: 'iPhone・iPad（Safari）',
+    safariSteps:
+      '「設定」→「アプリ」→「Safari」→「ダウンロード」で「このiPhone内」または「このiPad内」を選びます。保存後は「ファイル」→「ブラウズ」で同じ場所を選び、「ダウンロード」を開きます。',
+    android: 'Android（Chrome）',
+    androidSteps:
+      'Chromeの「設定」→「ダウンロード」に保存先の項目があれば確認します。保存後はChromeの「ダウンロード」か端末のファイル管理アプリで探せます。',
+    computer: 'パソコン（Chrome）',
+    computerSteps:
+      '「設定」→「ダウンロード」で保存先を確認します。毎回選ぶには「ダウンロード前に各ファイルの保存場所を確認する」をオンにします。',
+    resume:
+      '設定アプリに移ると準備済みのCSVが失効することがあります。戻ったら必要に応じて出力欄を開き直し、出力形式を確認して再準備してください。',
+    backup:
+      '端末内を選んでも、端末バックアップなどによるクラウド保存の有無はアプリでは確認できません。',
     sessions: '計測別（合計）',
     intervals: '区間別（時間帯）',
     prepare: 'CSVを準備',
@@ -85,6 +102,24 @@ const messages = {
       'Could not calculate the matching key. Refresh the details in an HTTPS-enabled browser.',
     count: 'Intervals',
     format: 'Export format',
+    locationHelp: 'How to check where files are saved',
+    beforePreparing:
+      'Check your browser’s download location before preparing the CSV. Changes also apply to downloads from other sites. Options vary by device and version.',
+    restoreSettings:
+      'If you plan to switch back, note your current settings. Restore them after you find the CSV.',
+    safari: 'iPhone and iPad (Safari)',
+    safariSteps:
+      'Go to Settings → Apps → Safari → Downloads. Choose On My iPhone or On My iPad. To find the CSV, open Files → Browse, choose the same location, then open Downloads.',
+    android: 'Android (Chrome)',
+    androidSteps:
+      'In Chrome, go to Settings → Downloads and check the download location if shown. Look for the CSV in Chrome’s Downloads or your device’s file manager.',
+    computer: 'Computer (Chrome)',
+    computerSteps:
+      'Go to Settings → Downloads. To choose a location each time, turn on “Ask where to save each file before downloading”.',
+    resume:
+      'Switching to Settings may clear the prepared CSV. When you return, reopen the export panel if needed, check the format and prepare the CSV again.',
+    backup:
+      'Even for local files, the app can’t tell if device backups or other services store a copy in the cloud.',
     sessions: 'By measurement (totals)',
     intervals: 'By interval (time periods)',
     prepare: 'Prepare CSV',
@@ -195,8 +230,8 @@ function isPrepareRetap(event: MouseEvent) {
 
 defineExpose({ isPrepareRetap })
 
-function guardConsent(event: MouseEvent) {
-  // Cancel both label forwarding and the default action of a direct checkbox click.
+function guardPrepareRetap(event: MouseEvent) {
+  // Prevent a second tap from toggling the help, label or checkbox.
   if (isPrepareRetap(event)) event.preventDefault()
 }
 
@@ -208,7 +243,7 @@ function discard() {
 <template>
   <section class="csv" :aria-label="t(header ? 'open' : 'batch')">
     <p v-if="header">{{ t('count') }} · {{ header.intervalCount }}</p>
-    <details v-if="key">
+    <details v-if="key" class="matching-key">
       <summary>{{ t('key') }} · {{ key.slice(0, 16) }}…</summary>
       <code>{{ key }}</code>
     </details>
@@ -230,6 +265,25 @@ function discard() {
           <option value="intervals">{{ t('intervals') }}</option>
         </select>
       </label>
+      <details class="destination-help">
+        <summary @click="guardPrepareRetap">{{ t('locationHelp') }}</summary>
+        <p>{{ t('beforePreparing') }}</p>
+        <p>{{ t('restoreSettings') }}</p>
+        <p>
+          <strong>{{ t('safari') }}</strong>
+          {{ t('safariSteps') }}
+        </p>
+        <p>
+          <strong>{{ t('android') }}</strong>
+          {{ t('androidSteps') }}
+        </p>
+        <p>
+          <strong>{{ t('computer') }}</strong>
+          {{ t('computerSteps') }}
+        </p>
+        <p>{{ t('resume') }}</p>
+        <p>{{ t('backup') }}</p>
+      </details>
       <div ref="review" class="review" tabindex="-1">
         <div role="status">
           <strong v-if="ready">{{ t('ready') }}</strong>
@@ -271,7 +325,7 @@ function discard() {
             </p>
             <label
               v-if="ready.format === 'intervals' && ready.zeroIntervalRecords.length"
-              @click="guardConsent"
+              @click="guardPrepareRetap"
             >
               <input type="checkbox" v-model="consent" />{{ t('consent') }}
             </label>
@@ -342,8 +396,12 @@ function discard() {
   margin-top: 0.25rem;
   font-variant-numeric: tabular-nums;
 }
-.privacy p {
+.privacy p,
+.destination-help p {
   margin-block: 0.5rem;
+}
+.destination-help strong {
+  display: block;
 }
 .warning {
   display: block;

@@ -67,11 +67,17 @@ def prepare_at_center(page, lang, path):
     return first, last, (x, y)
 
 
-def measure(page, out, baseline, count):
+def measure(page, out, baseline, count, *, expanded=False):
     panel = page.locator('.csv')
     language(page, 'en')
     button(panel, 'Export selected measurements to CSV').click()
     panel.locator('select').select_option('intervals')
+    guide = panel.locator('.destination-help')
+    summary = guide.locator('summary')
+    if expanded:
+        summary.tap()
+        expect(guide).to_have_js_property('open', True)
+    prefix = f'{count}-open' if expanded else str(count)
     rows = []
     for width, height, scale in [(390, 844, 100), (375, 667, 100), (1024, 768, 100),
                                  (320, 640, 100), (320, 640, 150)]:
@@ -79,7 +85,15 @@ def measure(page, out, baseline, count):
             page.set_viewport_size({'width': width, 'height': height})
             page.evaluate("n => document.documentElement.style.fontSize = n + '%'", scale)
             language(page, lang)
-            stem = f'{count}-{lang}-{width}-{scale}'
+            stem = f'{prefix}-{lang}-{width}-{scale}'
+            if not baseline:
+                expect(guide).to_have_js_property('open', expanded)
+                expect(summary).to_have_text('保存先の確認方法' if lang == 'ja'
+                                             else 'How to check where files are saved')
+                if expanded:
+                    assert not bounds(guide)['overflow']
+                    if width == 375 and count == 2:
+                        guide.screenshot(path=out/f'{stem}-help.png')
             first, last, point = prepare_at_center(page, lang, out/f'{stem}.png')
             box = bounds(panel)
             row = dict(case=stem, prepare=first, save=last, csv=box,
@@ -88,15 +102,19 @@ def measure(page, out, baseline, count):
             rows.append(row)
             if not baseline:
                 assert not box['overflow'] and box['right'] <= width
-                assert not panel.locator('details').first.evaluate('el => el.open')
+                expect(panel.locator('details.records')).to_have_js_property('open', False)
+                expect(guide).to_have_js_property('open', expanded)
                 if scale == 100:
                     assert not last['clipped']
                 else:
                     assert 0 <= bounds(panel.locator('.review'))['top'] <= 30
                 page.touchscreen.tap(*point)
                 expect(panel.locator('button.save')).to_have_count(1)
+                expect(guide).to_have_js_property('open', expanded)
                 if scale > 100:
                     panel.locator('select').focus()
+                    page.keyboard.press('Tab')
+                    expect(summary).to_be_focused()
                     page.keyboard.press('Tab')
                     expect(panel.locator('button.save')).to_be_focused()
                     assert not bounds(panel.locator('button.save'))['clipped']
@@ -106,8 +124,65 @@ def measure(page, out, baseline, count):
     page.evaluate("document.documentElement.style.fontSize = ''")
     language(page, 'en')
     button(panel, 'Discard').click()
-    (out/f'positions-{count}.json').write_text(json.dumps(rows, indent=2))
+    (out/f'positions-{prefix}.json').write_text(json.dumps(rows, indent=2))
     return rows
+
+
+def check_settings_return(page, downloads):
+    # Simulate leaving for Settings without changing browser or device settings.
+    panel = page.locator('.csv')
+    guide = panel.locator('.destination-help')
+    summary = guide.locator('summary')
+    action = button(panel, 'Export selected measurements to CSV')
+    choices = page.locator('.qr-history ul li input:checked')
+    save = button(panel, 'Save CSV')
+    for event in ('hidden', 'pagehide'):
+        action.tap()
+        expect(guide).to_have_js_property('open', False)
+        expect(save).to_have_count(0)
+        panel.locator('select').select_option('intervals')
+        before = page.evaluate('window.historyCalls')
+        summary.tap()
+        expect(guide).to_have_js_property('open', True)
+        expect(panel.locator('select')).to_have_value('intervals')
+        assert page.evaluate('window.historyCalls') == before
+        button(panel, 'Prepare CSV').tap()
+        expect(save).to_be_visible()
+        old = save.element_handle()
+        before = page.evaluate('window.historyCalls')
+        summary.tap()
+        expect(guide).to_have_js_property('open', False)
+        expect(panel.locator('.review .privacy')).to_contain_text('sync to the cloud')
+        expect(panel.locator('select')).to_have_value('intervals')
+        assert old.evaluate('el => el.isConnected')
+        assert page.evaluate('window.historyCalls') == before
+        page.evaluate("""event => {
+          if (event === 'hidden') {
+            Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+          } else {
+            window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+            window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+          }
+        }""", event)
+        expect(guide).to_have_count(0)
+        expect(save).to_have_count(0)
+        assert old.evaluate('el => !el.isConnected')
+        old.evaluate('el => el.click()')
+        expect(choices).to_have_count(2)
+        assert not downloads
+    action.tap()
+    expect(save).to_have_count(0)
+    expect(panel.locator('select')).to_have_value('sessions')
+    button(panel, 'Prepare CSV').tap()
+    expect(save).to_be_enabled()
+    expect(panel.locator('.snapshot')).to_contain_text('Measurements 2')
+    button(panel, 'Discard').click()
+    expect(choices).to_have_count(2)
+    assert not downloads
+    print('Settings return: selection retained, fresh preparation required, no downloads')
 
 
 def regressions(page, out, pair, downloads, editor):
@@ -120,6 +195,15 @@ def regressions(page, out, pair, downloads, editor):
     expect(action).to_be_focused()
     action.press('Space')
     panel.locator('select').focus()
+    page.keyboard.press('Tab')
+    summary = panel.locator('.destination-help summary')
+    expect(summary).to_be_focused()
+    page.keyboard.press('Space')
+    expect(panel.locator('.destination-help')).to_have_js_property('open', True)
+    expect(summary).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(panel.locator('.destination-help')).to_have_js_property('open', False)
+    expect(summary).to_be_focused()
     page.keyboard.press('Tab')
     expect(prepare).to_be_focused()
     page.keyboard.down('Enter')
@@ -136,19 +220,24 @@ def regressions(page, out, pair, downloads, editor):
     page.keyboard.press('Space')
     expect(action).to_be_focused()
 
-    action.click()
-    hold_digest(page)
-    prepare.click()
-    page.wait_for_function('!!window.resumeDigest')
     # Chromium may anchor the page to the focused control while content grows.
     # Scroll to a different control without moving focus. It should stay in view.
-    target = button(page, 'Saved QR results')
-    target.evaluate("el => el.scrollIntoView({block:'center'})")
-    position = bounds(target)
-    page.evaluate('window.resumeDigest()')
-    expect(save).to_be_visible()
-    assert bounds(target) == position
-    discard.click()
+    for expanded in (False, True):
+        action.click()
+        if expanded:
+            summary.tap()
+        page.evaluate('delete window.resumeDigest')
+        hold_digest(page)
+        prepare.click()
+        page.wait_for_function('!!window.resumeDigest')
+        target = button(page, 'Saved QR results')
+        target.evaluate("el => el.scrollIntoView({block:'center'})")
+        position = bounds(target)
+        page.evaluate('window.resumeDigest()')
+        expect(save).to_be_visible()
+        assert bounds(target) == position
+        expect(panel.locator('.destination-help')).to_have_js_property('open', expanded)
+        discard.click()
 
     # Input focus can move without any scroll while the digest is pending.
     action.click()
@@ -181,7 +270,7 @@ def regressions(page, out, pair, downloads, editor):
     expect(panel).not_to_contain_text('詳細を再読み込み')
     expect(panel.locator('.snapshot')).to_contain_text('対象計測数 2')
     records = panel.locator('.records')
-    records.locator('summary').first.click()
+    records.locator(':scope > summary').click()
     expect(records).to_contain_text('保存順や選択順')
     for index, source in enumerate(['測定-QR-20261208', '測定-QR-20261208-24h']):
         item = records.locator('li').nth(index)
@@ -343,6 +432,11 @@ def main(build, out, mode):
             pair = measure(page, out, baseline, 2)
             assert not downloads
             if not baseline:
+                opened = measure(page, out, False, 2, expanded=True)
+                for a, b in zip(pair, opened, strict=True):
+                    assert abs(a['save']['top'] - b['save']['top']) <= 2, (a, b)
+                    assert a['save']['clipped'] == b['save']['clipped']
+                check_settings_return(page, downloads)
                 regressions(page, out, pair, downloads, editor)
         assert not requests
         calls = page.evaluate('window.historyCalls')

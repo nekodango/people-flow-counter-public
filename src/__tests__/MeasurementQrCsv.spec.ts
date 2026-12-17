@@ -7,7 +7,7 @@ import { aggregateMeasurementIntervals } from '@/domain/measurementIntervalAggre
 import { qrHistory } from '@/presentation/measurementQrFixture'
 import { qrCsvBusy } from '@/presentation/measurementQrCsv'
 import { qrImportListRevision, qrWriteBusy } from '@/presentation/measurementQrImportUi'
-import { createTestI18nGlobal } from './testI18n'
+import { createTestI18n, createTestI18nGlobal } from './testI18n'
 
 const { intervals, ...fields } = aggregateMeasurementIntervals(qrHistory(1), 1)
 const header = {
@@ -65,6 +65,65 @@ async function panel() {
   await button('Export this measurement to CSV').trigger('click')
   return { view, button }
 }
+
+it.each(['single', 'selection'])(
+  'shows local download help before preparation (%s)',
+  async (source) => {
+    const i18n = createTestI18n('ja')
+    const batch = vi.spyOn(storage, 'readBatchQrCsv').mockResolvedValue(output)
+    const target = source === 'single' ? { header } : { selection: [header] }
+    const view = mount(MeasurementQrCsv, {
+      props: { ...target, blocked: false },
+      global: { plugins: [i18n] },
+    })
+    await flushPromises()
+    await view.get('button[aria-expanded]').trigger('click')
+    const guide = view.get<HTMLDetailsElement>('.format + details.destination-help')
+    expect(view.find('.destination-help + .review').exists()).toBe(true)
+    expect(guide.element.open).toBe(false)
+    const summary = guide.get('summary')
+    expect(summary.text()).toBe('保存先の確認方法')
+    await view.get('select').setValue('intervals')
+    await summary.trigger('click')
+    expect(guide.element.open).toBe(true)
+    for (const text of [
+      'ほかのサイト',
+      '変更前の設定',
+      'このiPhone内',
+      'このiPad内',
+      '「ファイル」→「ブラウズ」',
+      '保存先の項目があれば',
+      'ダウンロード前に各ファイルの保存場所を確認する',
+      '再準備',
+      '端末バックアップ',
+    ])
+      expect(guide.text()).toContain(text)
+    i18n.global.locale.value = 'en'
+    await view.vm.$nextTick()
+    expect(guide.element.open).toBe(true)
+    expect(summary.text()).toBe('How to check where files are saved')
+    for (const text of [
+      'other sites',
+      'Restore them after',
+      'On My iPhone',
+      'On My iPad',
+      'Files → Browse',
+      'if shown',
+      'Ask where to save each file before downloading',
+      'prepare the CSV again',
+      'device backups',
+    ])
+      expect(guide.text()).toContain(text)
+    await summary.trigger('click')
+    expect(guide.element.open).toBe(false)
+    expect(view.get('select').element.value).toBe('intervals')
+    expect(view.get('.review').text()).toContain('Prepare CSV')
+    expect(view.get('.review .privacy').text()).toContain('sync to the cloud')
+    expect(storage.readSingleQrCsv).not.toHaveBeenCalled()
+    expect(batch).not.toHaveBeenCalled()
+    expect(urls.createObjectURL).not.toHaveBeenCalled()
+  },
+)
 
 it('guards both clicks synchronously, warns before handoff and gives each URL its own grace period', async () => {
   const { button, view } = await panel()
@@ -252,29 +311,41 @@ it('requires fresh consent for interval gaps and releases selection-specific out
     await flushPromises()
   }
   await prepare()
-  const details = view.get<HTMLDetailsElement>('details')
+  const details = view.get<HTMLDetailsElement>('details.records')
   expect(details.element.open).toBe(false)
   expect(view.get('[role="status"]').text()).toBe('CSV ready')
   expect(view.get('.review').text()).toContain('Measurements 2')
   expect(view.text()).toContain('refresh the list')
   expect(view.text()).not.toContain('refresh the details')
-  await details.get('summary').trigger('click')
+  await view.get('.records > summary').trigger('click')
   expect(details.element.open).toBe(true)
-  expect(view.findAll('ol li strong').map((item) => item.text())).toEqual([
+  expect(details.findAll('ol li strong').map((item) => item.text())).toEqual([
     'Record no. 1',
     'Record no. 2',
   ])
-  for (const key of view.findAll<HTMLDetailsElement>('ol details')) {
+  for (const key of details.findAll<HTMLDetailsElement>('ol details')) {
     await key.get('summary').trigger('click')
     expect(key.element.open).toBe(true)
   }
-  expect(view.findAll('ol li code').map((item) => item.text())).toEqual(['sid_empty', 'sid_live'])
+  expect(details.findAll('ol li code').map((item) => item.text())).toEqual([
+    'sid_empty',
+    'sid_live',
+  ])
   expect(view.get('.review').text()).toContain('Measurements without intervals (1) · Record no. 1')
   // Dispatch directly past the native disabled state to exercise the handler as well.
   button('Save CSV').element.dispatchEvent(new MouseEvent('click'))
   expect(urls.createObjectURL).not.toHaveBeenCalled()
   expect(button('Save CSV').element.disabled).toBe(true)
+  const help = view.get('.destination-help summary')
+  await help.trigger('click')
+  expect(view.get('input').element.checked).toBe(false)
+  expect(button('Save CSV').element.disabled).toBe(true)
   await view.get('input').setValue(true)
+  await help.trigger('click')
+  expect(view.get('input').element.checked).toBe(true)
+  expect(button('Save CSV').element.disabled).toBe(false)
+  expect(details.element.open).toBe(true)
+  expect(read).toHaveBeenCalledTimes(1)
   await view.get('select').setValue('sessions')
   await view.get('select').setValue('intervals')
   await prepare()
@@ -324,6 +395,22 @@ it.each(['sessions', 'intervals'] as const)(
     expect(document.querySelector('a[download]')).toBeNull()
   },
 )
+
+it('blocks a Prepare retap on the help but accepts a deliberate toggle', async () => {
+  const { view, button } = await panel()
+  const guide = view.get<HTMLDetailsElement>('.destination-help')
+  const tap = { detail: 1, clientX: 80, clientY: 350, cancelable: true }
+  button('Prepare CSV').element.dispatchEvent(new MouseEvent('click', tap))
+  await flushPromises()
+  const summary = guide.get('summary').element
+  summary.dispatchEvent(new MouseEvent('click', tap))
+  expect(guide.element.open).toBe(false)
+  summary.dispatchEvent(new MouseEvent('click', { ...tap, clientY: 450 }))
+  expect(guide.element.open).toBe(true)
+  expect(view.get('.review .warning').text()).toContain('Excel')
+  expect(button('Save CSV').element.disabled).toBe(false)
+  expect(urls.createObjectURL).not.toHaveBeenCalled()
+})
 
 it('ignores a second tap on Prepare but accepts an explicit save synchronously', async () => {
   const { button } = await panel()
