@@ -7,26 +7,26 @@
   "branches": {
     "main": {
       "manifestBlob": "e67582920c1faf4459af0e37342669f9a7072d91",
-      "lockBlob": "143c3a8f7ab59dbd6fd88a5df9fd43edfd7f3b86",
+      "lockBlob": "37e1300a388d14620bc9f169d76b9537e96927d1",
       "counts": {
         "prod": 60,
-        "dev": 409,
-        "optional": 47,
+        "dev": 415,
+        "optional": 53,
         "peer": 4,
         "peerOptional": 0,
-        "total": 472
+        "total": 478
       }
     },
     "staging": {
       "manifestBlob": "6f53f84b6d7ce27d08f305d74d250e7df1b69e14",
-      "lockBlob": "125ac143435fd2c407b23f8224b0c7cb3d83ac35",
+      "lockBlob": "50924cd58de3241d01ebcbde753caffe789cb965",
       "counts": {
         "prod": 62,
-        "dev": 409,
-        "optional": 47,
+        "dev": 415,
+        "optional": 53,
         "peer": 4,
         "peerOptional": 0,
-        "total": 474
+        "total": 480
       }
     }
   },
@@ -36,6 +36,7 @@
     "GHSA-587h-7wmj-h5pm",
     "GHSA-6j4f-fj2g-mc7p",
     "GHSA-g2v6-rqmx-r4w6",
+    "GHSA-p4f5-76q4-ffq7",
     "GHSA-qhr7-859c-m2p7",
     "GHSA-qrxm-fqhp-jwvm",
     "GHSA-rfgv-xxqx-mfg5",
