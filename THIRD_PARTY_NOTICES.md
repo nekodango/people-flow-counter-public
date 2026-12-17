@@ -16,7 +16,7 @@ People Flow Counterの独自部分は Copyright 2026 nekodango、MIT Licenseで�
 | [TensorFlow.js Models pose-detection 2.1.3](https://github.com/tensorflow/tfjs-models/tree/pose-detection-v2.1.3/pose-detection) | Apache-2.0 | Google LLC。MoveNetのローダー、推論処理、追跡・フィルターのJavaScriptを配信。モデル重みは別配信。[リリース原文](https://github.com/tensorflow/tfjs-models/blob/pose-detection-v2.1.3/LICENSE) |
 | [long.js 4.0.0](https://github.com/dcodeIO/long.js) | Apache-2.0 | npmの著者表示はDaniel Wirtz。READMEはGoogle Closure Library由来と明記。インストール済みの `long/LICENSE` に個別の権利者名は記されていない |
 | [seedrandom 3.0.5](https://github.com/davidbau/seedrandom) | MIT | David Bau。主実装のMIT本文と、Aleaの原作者Johannes Baagøeの個別MIT表示を同梱。他の疑似乱数アルゴリズムの原作者も同梱テキストに記載 |
-| [Vite 8.2.4](https://github.com/vitejs/vite)、[Vite Vue plugin 6.0.8](https://github.com/vitejs/vite-plugin-vue)、[Rolldown 1.2.5](https://github.com/rolldown/rolldown) | MIT | ビルドツールのうちpreload、Vue export、モジュール相互運用の短いヘルパーが配信JSに入る。VoidZero、Vite contributors、Evan Youほか各原文の表示、preloadのGuy Bedfordへの帰属、Rolldownの `THIRD-PARTY-LICENSE`（Rollup contributors、Evan Wallace）を同梱 |
+| [Vite 8.2.6](https://github.com/vitejs/vite)、[Vite Vue plugin 6.0.8](https://github.com/vitejs/vite-plugin-vue)、[Rolldown 1.2.19](https://github.com/rolldown/rolldown) | MIT | ビルドツールのうちpreload、Vue export、モジュール相互運用の短いヘルパーが配信JSに入る。VoidZero、Vite contributors、Evan Youほか各原文の表示、preloadのGuy Bedfordへの帰属、Rolldownの `THIRD-PARTY-LICENSE`（Rollup contributors、Evan Wallace）を同梱 |
 | [Microsoft TypeScriptの生成ヘルパー](https://github.com/microsoft/tslib) | 0BSD | Microsoft Corporation。上流のコンパイル済みJSに `__awaiter` 等を含む。ヘルパーを生成したコンパイラーの版は不明。ロックされた `tslib` は2.4.0で、この版のライセンス全文を同梱。独立したtslibモジュールはチャンク一覧にない |
 
 TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICENSEがありません。実装ヘッダー、上流の該当リリースのLICENSE、Apache公式本文を照合しました。該当リリースのツリーと使用パッケージから、別途同梱すべき独立のApache NOTICEファイルは見つかりませんでした。seedrandomは実装ファイル自体に許諾全文を収録しています。Viteの自動抽出で本文が空になるこれらのパッケージも、配布用全文に収録しています。[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0)
@@ -33,7 +33,7 @@ TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICEN
 
 ## 間接依存・開発環境
 
-2026年12月13日の照合では、ルートを除く全472ロックパス（実パッケージ名と版の組合せ451件）を台帳に収録しました。Debian 13 の Linux x64 環境で npm ci を実行し、429件の導入と43件の任意依存の未導入を確認しました。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
+2026年12月17日、Debian 13（Linux x64）で npm 11.21.3 の `npm ci` を実行し、ルートを除く478ロックパス（実パッケージ名と版の組合せ457件）を照合しました。429件が導入済みで、49件は未導入の任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
 
 | 台帳の配布区分 | ロックパス数 | 配布時の扱い |
 |---|---:|---|
@@ -42,7 +42,9 @@ TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICEN
 | `helper` | 3 | 生成ヘルパーの出所。各ツールの実行環境は配布しない |
 | `non-shipped` | 47 | 通常依存・peerのうち当該パッケージのモジュールがチャンクにないもの。例はMediaPipe Pose、WebGPU・WASMバックエンド、型定義、コンパイラー、ビルド時にプライバシー説明をHTML化する server-renderer。アプリに同梱する場合は再調査 |
 | `dev` | 363 | ローカルの開発・テスト・ビルド依存。IndexedDBの単体テストで使う fake-indexeddb も含む。ツール自体を再配布する場合は当該パッケージと内包物の条件を確認 |
-| `optional-absent` | 43 | この環境で未導入のネイティブ依存。Darwin x64 用の3件と fsevents は以前の調査記録を保持。残り39件の個別アーカイブの著作権・NOTICEは未確認 |
+| `optional-absent` | 49 | この環境で未導入のネイティブ依存43件とRolldownのWASM関連6件。今回、未導入のRolldownネイティブ14件とWASM関連6件のnpm梱包を確認。ほか3件は過去の調査記録を保持し、残り26件の個別アーカイブの著作権・NOTICEは未確認 |
+
+Rolldown 1.2.19が追加した任意の `@rolldown/binding-wasm32-wasi` とその依存5件は、今回のビルド環境には導入されず、ブラウザにも配信されません。`@napi-rs/wasm-runtime@1.2.6` のMIT本文は[該当版の上流LICENSE](https://github.com/napi-rs/napi-rs/blob/4fff029f67693d08be0ff16818eb9ead2637a99e/LICENSE)で照合しました。ツールを再配布する場合は、同梱の `dist/fs.js` にあるMIT・BSD-3-Clauseの表示と、`@tybys/wasm-util` が記載するNode.js由来のコードにも注意してください。
 
 配布区分のうち導入の有無は確認環境に依存します。今回導入した Linux x64 用の oxlint・Rolldown のバインディングと lightningcss は梱包ファイルを確認しました。ネイティブバイナリ内部の表示は未調査です。
 
