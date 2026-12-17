@@ -1,4 +1,4 @@
-import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { afterEach, beforeEach, it, expect, vi } from 'vitest'
 import MeasurementQrCsv from '@/components/MeasurementQrCsv.vue'
@@ -52,6 +52,16 @@ async function showDetail(view: VueWrapper) {
   await vi.waitFor(() => expect(view.find('tbody').exists()).toBe(true))
 }
 
+function batchSelection(view: VueWrapper) {
+  return view.getComponent(MeasurementQrCsv).props('selection')!
+}
+
+async function deleteFirst(view: VueWrapper) {
+  await showDetail(view)
+  await button(view, 'Delete QR result').trigger('click')
+  await button(view, 'Delete').trigger('click')
+}
+
 it('pages only headers on demand, reads selected details and displays 60 received rows per page', async () => {
   const small = { ...aggregateMeasurementIntervals(qrHistory(0), 1), formatVersion: 1 as const }
   for (let i = 0; i < 20; i++) await storage.saveQrImport(db, { ...small, sessionId: String(i) }, i)
@@ -78,6 +88,9 @@ it.each(['deleted', 'missing', 'changed', 'failed'] as const)(
     const saved = await storage.saveQrImport(db, transfer, 1)
     if (saved.status !== 'saved') throw new Error('fixture')
     const view = viewer()
+    await vi.waitFor(() => expect(view.find('li input').exists()).toBe(true))
+    await view.get('li input').setValue(true)
+    const original = batchSelection(view)
     await showDetail(view)
     await view.setProps({ blocked: true })
     expect(button(view, 'Delete QR result').attributes('disabled')).toBeDefined()
@@ -87,6 +100,10 @@ it.each(['deleted', 'missing', 'changed', 'failed'] as const)(
     expect(view.get('dialog').text()).toContain('4373')
     await button(view, 'Cancel').trigger('click')
     expect(await storage.listQrImports(db)).toHaveLength(1)
+    await button(view, 'Back to list').trigger('click')
+    await vi.waitFor(() => expect(view.find('li input:checked').exists()).toBe(true))
+    expect(batchSelection(view)).toEqual(original)
+    await showDetail(view)
     await button(view, 'Delete QR result').trigger('click')
     if (status === 'changed' || status === 'missing') await storage.deleteQrImport(db, saved.header)
     if (status === 'changed') await storage.saveQrImport(db, transfer, 2)
@@ -106,8 +123,217 @@ it.each(['deleted', 'missing', 'changed', 'failed'] as const)(
     await vi.waitFor(() =>
       expect(view.findAll('tbody tr')).toHaveLength(status === 'failed' ? 60 : 0),
     )
+    if (status === 'failed') await button(view, 'Back to list').trigger('click')
+    await vi.waitFor(() => expect(view.find('.selection-summary').exists()).toBe(true))
+    expect(batchSelection(view)).toEqual(status === 'deleted' ? [] : original)
+    expect(view.find('li [role="alert"]').exists()).toBe(status === 'changed')
   },
 )
+
+it('removes only the deleted selection and requires a fresh CSV for the remaining two', async () => {
+  vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+  for (const sessionId of ['a', 'b', 'c'])
+    await storage.saveQrImport(db, { ...transfer, sessionId }, 1)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(3))
+  const boxes = view.findAll('li input')
+  for (const i of [2, 0, 1]) await boxes[i]!.setValue(true)
+  const [first, removed, last] = batchSelection(view)
+  expect(view.get('.selection-summary').text()).toContain('Selected measurements · 3 / 50')
+  const action = 'Export selected measurements to CSV'
+  await button(view, action).trigger('click')
+  await button(view, 'Prepare CSV').trigger('click')
+  await vi.waitFor(() => expect(view.get('.snapshot').text()).toContain('Measurements 3'))
+  const oldSave = button(view, 'Save CSV').element
+  const download = vi.spyOn(HTMLAnchorElement.prototype, 'click')
+  await deleteFirst(view)
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(2))
+  expect(await storage.getQrImport(db, removed!.sessionId)).toBeNull()
+  const summary = view.get('.selection-summary').text()
+  expect(summary).toContain('Selected measurements · 2 / 50')
+  expect(summary).toContain('Total intervals · 482 / 50,000')
+  expect(summary).toContain('Selected on other pages · 0')
+  expect(batchSelection(view)).toEqual([first, last])
+  expect(view.findAll('li input:checked')).toHaveLength(2)
+  expect(view.get('[role="status"]').text()).toContain('removed from the CSV selection')
+  expect(button(view, action).attributes('disabled')).toBeUndefined()
+  expect(view.find('.csv select').exists()).toBe(false)
+  oldSave.dispatchEvent(new MouseEvent('click'))
+  expect(download).not.toHaveBeenCalled()
+  await button(view, action).trigger('click')
+  expect(view.find('.csv .save').exists()).toBe(false)
+  await button(view, 'Prepare CSV').trigger('click')
+  await vi.waitFor(() => expect(view.get('.snapshot').text()).toContain('Measurements 2'))
+  expect(view.get('.snapshot').text()).toContain('Data rows 2')
+  expect(view.get<HTMLButtonElement>('.csv .save').element.disabled).toBe(false)
+  expect(download).not.toHaveBeenCalled()
+})
+
+it('announces the last deselection in Japanese and disables empty batch actions', async () => {
+  await storage.saveQrImport(db, transfer, 1)
+  const view = viewer('ja')
+  await vi.waitFor(() => expect(view.find('li input').exists()).toBe(true))
+  await view.get('li input').setValue(true)
+  await showDetail(view)
+  const live = view.get('[role="status"]').element
+  const notices: string[] = []
+  const observer = new MutationObserver(() => {
+    if (!view.find('dialog[open]').exists()) notices.push(live.textContent!)
+  })
+  observer.observe(live, { childList: true })
+  await button(view, 'QR受信結果を削除').trigger('click')
+  await button(view, '削除する').trigger('click')
+  await vi.waitFor(() =>
+    expect(view.get('.selection-summary').text()).toContain('選択件数 · 0 / 50'),
+  )
+  observer.disconnect()
+  expect(live.isConnected).toBe(true)
+  expect(notices).toEqual([expect.stringContaining('CSV出力の選択から1件外しました')])
+  expect(view.text()).toContain('合計区間数 · 0 / 50,000')
+  expect(view.text()).toContain('他ページ選択数 · 0')
+  expect(view.text()).not.toContain('一括出力を終了')
+  for (const label of ['全解除', '選んだ計測をCSVに出力'])
+    expect(button(view, label).attributes('disabled')).toBeDefined()
+})
+
+it('keeps the selection when deleting an unselected result', async () => {
+  for (const sessionId of ['unselected-a', 'unselected-b'])
+    await storage.saveQrImport(db, { ...transfer, sessionId }, 1)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(2))
+  await view.findAll('li input')[1]!.setValue(true)
+  const original = batchSelection(view)
+  await deleteFirst(view)
+  await vi.waitFor(() => expect(view.findAll('li input:checked')).toHaveLength(1))
+  expect(batchSelection(view)).toEqual(original)
+  expect(view.get('[role="status"]').text()).toBe('QR result deleted.')
+})
+
+it.each(['entryId', 'revision'] as const)(
+  'does not remove or replace a stale selection when deleting a different %s',
+  async (field) => {
+    vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+    const saved = await storage.saveQrImport(db, transfer, 1)
+    if (saved.status !== 'saved') throw new Error('fixture')
+    const view = viewer()
+    await vi.waitFor(() => expect(view.find('li input').exists()).toBe(true))
+    await view.get('li input').setValue(true)
+    const original = batchSelection(view)[0]!
+    if (field === 'entryId') {
+      await storage.deleteQrImport(db, saved.header)
+      await storage.saveQrImport(db, transfer, 2)
+    } else {
+      // Isolate the revision check with the same session and entry IDs.
+      const tx = db.transaction('qrImports', 'readwrite')
+      tx.objectStore('qrImports').put({ ...saved.header, revision: original.revision + 1 })
+      await new Promise<void>((resolve) => {
+        tx.oncomplete = () => resolve()
+      })
+    }
+    await button(view, 'Refresh').trigger('click')
+    await vi.waitFor(() => expect(view.get('li [role="alert"]').text()).toContain('select again'))
+    expect(batchSelection(view)[0]).toBe(original)
+    await showDetail(view)
+    const actual = view.getComponent(MeasurementQrCsv).props('header')!
+    expect(actual.sessionId).toBe(original.sessionId)
+    expect(actual[field]).not.toBe(original[field])
+    await button(view, 'Delete QR result').trigger('click')
+    await button(view, 'Delete').trigger('click')
+    await vi.waitFor(() => expect(view.text()).toContain('Selected on other pages · 1'))
+    expect(view.get('[role="status"]').text()).toBe('QR result deleted.')
+    expect(batchSelection(view)[0]).toBe(original)
+    await button(view, 'Export selected measurements to CSV').trigger('click')
+    await button(view, 'Prepare CSV').trigger('click')
+    await vi.waitFor(() =>
+      expect(view.text()).toContain('Refresh the list, clear the selection, reselect'),
+    )
+    expect(view.find('.csv .save').exists()).toBe(false)
+  },
+)
+
+it('ignores a successful deletion response after navigation to another list generation', async () => {
+  await storage.saveQrImport(db, transfer, 1)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.find('li input').exists()).toBe(true))
+  await view.get('li input').setValue(true)
+  const original = batchSelection(view)
+  const remove = storage.deleteQrImport
+  let release!: () => void
+  vi.spyOn(storage, 'deleteQrImport').mockImplementationOnce(async (...args) => {
+    const result = await remove(...args)
+    await new Promise<void>((resolve) => {
+      release = resolve
+    })
+    return result
+  })
+  await deleteFirst(view)
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+  await button(view, 'Back to list').trigger('click')
+  release()
+  await vi.waitFor(() => expect(view.text()).toContain('Selected on other pages · 1'))
+  expect(view.find('dialog').exists()).toBe(false)
+  expect(view.get('[role="status"]').text()).toBe('')
+  expect(batchSelection(view)).toEqual(original)
+})
+
+it('retains off-page keys and ignores a late digest for the deleted selection', async () => {
+  vi.stubGlobal('crypto', (await import('node:crypto')).webcrypto)
+  const small = {
+    ...aggregateMeasurementIntervals(qrHistory(5 / 3600), 1),
+    formatVersion: 1 as const,
+  }
+  for (let i = 0; i < 23; i++)
+    await storage.saveQrImport(db, { ...small, sessionId: 'across-' + i }, 1)
+  const view = viewer()
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(20))
+  await view.get('li input').setValue(true)
+  await button(view, 'Next page').trigger('click')
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(3))
+  const boxes = view.findAll('li input')
+  let late!: (key: string) => void
+  const hash = vi.spyOn(csv, 'qrSessionKey').mockReturnValueOnce(
+    new Promise((resolve) => {
+      late = resolve
+    }),
+  )
+  await boxes[0]!.setValue(true)
+  await boxes[2]!.setValue(true)
+  const [onFirst, target, onSecond] = batchSelection(view)
+  const firstKey = (await csv.qrSessionKey(onFirst!.sessionId)).slice(0, 16)
+  const secondKey = (await csv.qrSessionKey(onSecond!.sessionId)).slice(0, 16)
+  await vi.waitFor(() => expect(view.text()).toContain(firstKey))
+  await deleteFirst(view)
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(20))
+  expect(batchSelection(view)).toEqual([onFirst, onSecond])
+  expect(view.text()).toContain('Total intervals · 2 / 50,000')
+  expect(view.text()).toContain('Selected on other pages · 1')
+  expect(view.text()).toContain(secondKey)
+  expect(view.findAll('li input:checked')).toHaveLength(1)
+
+  // Re-import the same ID. Its own digest must win even if the earlier one arrives first.
+  await storage.saveQrImport(db, { ...small, sessionId: target!.sessionId }, 2)
+  await button(view, 'Refresh').trigger('click')
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(20))
+  expect(batchSelection(view)).toEqual([onFirst, onSecond])
+  let fresh!: (key: string) => void
+  hash.mockReturnValueOnce(
+    new Promise((resolve) => {
+      fresh = resolve
+    }),
+  )
+  await view.get('li input').setValue(true)
+  expect(batchSelection(view)[2]!.sessionId).toBe(target!.sessionId)
+  expect(batchSelection(view)[2]!.entryId).not.toBe(target!.entryId)
+  await button(view, 'Next page').trigger('click')
+  await vi.waitFor(() => expect(view.findAll('li input')).toHaveLength(3))
+  late('sid_old_response')
+  await flushPromises()
+  expect(view.text()).not.toContain('sid_old_response')
+  fresh('sid_new_response')
+  await vi.waitFor(() => expect(view.text()).toContain('sid_new_response'))
+  expect(view.text()).toContain(firstKey)
+  expect(view.text()).toContain('Selected on other pages · 2')
+})
 
 it('shows 15-minute data in Japanese and refuses a corrupt detail', async () => {
   const coarse = { ...aggregateMeasurementIntervals(qrHistory(4), 15), formatVersion: 1 as const }
@@ -259,14 +485,20 @@ it('protects all 50 selections across pages and rejects a forced 51st change bef
   const view = viewer()
   const choices = () => view.findAll<HTMLInputElement>('li input')
   const selection = () => view.getComponent(MeasurementQrCsv).props('selection')!
+  const waitForPage = (size: number) =>
+    vi.waitFor(() => expect(choices()).toHaveLength(size), { interval: 10 })
+
+  // Dispatch every change, but flush Vue once per group until the 49/50 boundary.
   for (let page = 0; page < 2; page++) {
-    await vi.waitFor(() => expect(choices()).toHaveLength(20))
-    for (const input of choices()) await input.setValue(true)
+    await waitForPage(20)
+    await Promise.all(choices().map((input) => input.setValue(true)))
+    expect(selection()).toHaveLength((page + 1) * 20)
+    expect(choices().every((input) => input.element.checked)).toBe(true)
     await button(view, 'Next page').trigger('click')
   }
-  await vi.waitFor(() => expect(choices()).toHaveLength(11))
+  await waitForPage(11)
   const last = choices()
-  for (const input of last.slice(0, 9)) await input.setValue(true)
+  await Promise.all(last.slice(0, 9).map((input) => input.setValue(true)))
   expect(view.text()).toContain('Selected measurements · 49 / 50')
   expect(last[10]!.element.disabled).toBe(false)
   await last[9]!.setValue(true)
@@ -286,6 +518,7 @@ it('protects all 50 selections across pages and rejects a forced 51st change bef
   expect(extra.checked).toBe(false)
   expect(selection()).toEqual(firstFifty)
   expect(hash).toHaveBeenCalledTimes(50)
+  expect(view.findAll('button').filter((b) => b.text().startsWith('Deselect ·'))).toHaveLength(40)
   await last[9]!.setValue(false)
   expect(extra.disabled).toBe(false)
   await last[10]!.setValue(true)
@@ -293,7 +526,7 @@ it('protects all 50 selections across pages and rejects a forced 51st change bef
   expect(selection().slice(0, 49)).toEqual(firstFifty.slice(0, 49))
   expect(selection()[49]!.sessionId).not.toBe(firstFifty[49]!.sessionId)
   await button(view, 'Previous page').trigger('click')
-  await vi.waitFor(() => expect(choices()).toHaveLength(20))
+  await waitForPage(20)
   expect(choices().every((input) => input.element.checked && !input.element.disabled)).toBe(true)
   await view
     .findAll('button')

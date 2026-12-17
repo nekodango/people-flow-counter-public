@@ -53,6 +53,10 @@ const intervalError = computed(() => {
   return ''
 })
 
+function matchesSelection(header: QrImportHeader) {
+  const copy = chosen.get(header.sessionId)
+  return copy?.entryId === header.entryId && copy.revision === header.revision
+}
 function deselect(id: string) {
   chosen.delete(id)
   matchingKeys.delete(id)
@@ -162,8 +166,15 @@ async function remove() {
     if (current !== generation || props.blocked) return
     const status = db ? await deleteQrImport(db, target) : 'missing'
     if (current !== generation) return
-    notice.value = status
-    await load(null, 0)
+    const removed = status === 'deleted' && matchesSelection(target)
+    if (removed) deselect(target.sessionId)
+
+    // The status region outside the modal is inert until the dialog closes.
+    confirmation.value = null
+    const refresh = load(null, 0)
+    const returning = generation
+    await refresh
+    if (returning === generation) notice.value = removed ? 'deletedSelection' : status
   } catch (e) {
     if (current === generation) {
       notice.value = qrError(e, 'deleteError')
@@ -184,7 +195,9 @@ async function remove() {
     <button @click="navigate(selected)">
       {{ t('history.refresh') }}
     </button>
-    <p v-if="notice" role="status">{{ qr(notice) }}</p>
+    <div role="status" aria-atomic="true">
+      <p v-if="notice">{{ qr(notice) }}</p>
+    </div>
     <p v-if="loading" role="status">{{ t('history.loading') }}</p>
     <p v-else-if="error" role="alert">{{ qr(error) }}</p>
     <template v-else-if="detail">
@@ -257,10 +270,7 @@ async function remove() {
           </label>
           <p v-if="intervalError" class="interval-hint">{{ intervalError }}</p>
           <p v-if="atCapacity && !chosen.has(h.sessionId)">{{ qr('atCapacity') }}</p>
-          <p
-            v-if="chosen.has(h.sessionId) && chosen.get(h.sessionId)?.entryId !== h.entryId"
-            role="alert"
-          >
+          <p v-if="chosen.has(h.sessionId) && !matchesSelection(h)" role="alert">
             {{ qr('stale') }}
           </p>
           <button @click="navigate(h.sessionId)">

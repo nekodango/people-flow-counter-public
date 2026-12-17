@@ -173,6 +173,57 @@ def exercise_pages(page, ctx, url, out):
     editor.close()
 
 
+def delete_selected(page, history, checks, out, ja):
+    # The additional 1h/1min fixture was saved last. Prepare the three, but never save that copy.
+    downloads = []
+    page.on('download', lambda file: downloads.append(file))
+    summary = history.locator('.selection-summary')
+    for choice in checks.all():
+        choice.check()
+    expect(summary).to_contain_text('3 / 50')
+    expect(summary).to_contain_text('399 / 50,000')
+    button(history, '選んだ計測をCSVに出力' if ja else 'Export selected measurements to CSV').click()
+    button(history, 'CSVを準備' if ja else 'Prepare CSV').click()
+    expect(history.locator('.snapshot')).to_contain_text('対象計測数 3' if ja else 'Measurements 3')
+    old_save = history.locator('.save').element_handle()
+    button(history, '計測の詳細' if ja else 'Measurement details').first.click()
+    button(history, 'QR受信結果を削除' if ja else 'Delete QR result').click()
+    dialog = history.get_by_role('dialog')
+    expect(dialog).to_contain_text('IN 638 / OUT 543')
+    assert all(m == 'open' or (m, d) == ('transaction', 'readonly')
+               for m, d in page.evaluate('window.historyCalls'))
+    button(dialog, '削除する' if ja else 'Delete').click()
+    expect(checks).to_have_count(2)
+    expect(history.get_by_role('status').filter(
+        has_text='CSV出力の選択から1件外しました' if ja else 'removed from the CSV selection'
+    )).to_be_visible()
+    expect(summary).to_contain_text('2 / 50')
+    expect(summary).to_contain_text('338 / 50,000')
+    expect(summary).to_contain_text('他ページ選択数 · 0' if ja else 'Selected on other pages · 0')
+    expect(checks.first).to_be_checked()
+    expect(checks.last).to_be_checked()
+    expect(history.locator('.csv select, .csv .save')).to_have_count(0)
+    assert old_save.evaluate('el => !el.isConnected')
+    old_save.evaluate('el => el.click()')
+    assert not downloads
+    calls = page.evaluate('window.historyCalls')
+    assert [m for m, d in calls if m == 'transaction' and d != 'readonly'] == ['transaction']
+    assert sorted(d for m, d in calls if m == 'delete') == ['qrImportDetails', 'qrImports']
+    assert all(m in ('open', 'transaction', 'delete') for m, d in calls)
+    for i, fmt in enumerate(EXPECTED, 1):
+        data = download(page, fmt, ja, batch=True)
+        assert len(downloads) == i
+        path = out/f'after-delete-{"ja" if ja else "en"}-{fmt}.csv'
+        path.write_bytes(data)
+        saved = path.read_bytes()
+        assert saved.startswith(b'\xef\xbb\xbf') and saved.endswith(b'\r\n')
+        assert saved.count(b'\r\n') == EXPECTED[fmt][0] + 1
+        check(saved, fmt)
+        print(path.name, *EXPECTED[fmt], 'OK', flush=True)
+    button(history, '全解除' if ja else 'Clear selection').click()
+    return len(calls)
+
+
 def exercise(browser, url, frames, out, ja):
     ctx = browser.new_context(locale='en-US', timezone_id='Asia/Tokyo' if ja else 'UTC',
                               viewport={'width': 375, 'height': 812}, has_touch=True)
@@ -194,7 +245,7 @@ def exercise(browser, url, frames, out, ja):
         button(page, 'Saved QR results').click()
         history = page.locator('.qr-history')
         checks = history.get_by_role('checkbox', name='Select for CSV')
-        expect(checks).to_have_count(2)
+        expect(checks).to_have_count(3)
         if ja:
             page.locator('select').filter(has=page.locator('option[value="ja"]')).select_option('ja')
             checks = history.get_by_role('checkbox', name='CSV用に選択')
@@ -202,7 +253,8 @@ def exercise(browser, url, frames, out, ja):
         ctx.set_offline(True)
         requests = []
         ctx.on('request', lambda req: requests.append(req.url))
-        # The 24h result was saved last and appears first.
+        after_delete = delete_selected(page, history, checks, out, ja)
+        # Of the remaining two results, the 24h result was saved last and appears first.
         checks.nth(0).check()
         button(history, '計測の詳細' if ja else 'Measurement details').last.click()
         singles = {}
@@ -234,7 +286,7 @@ def exercise(browser, url, frames, out, ja):
                 path.write_bytes(data)
         assert not requests
         assert all(m == 'open' or (m, d) == ('transaction', 'readonly')
-                   for m, d in page.evaluate('window.historyCalls'))
+                   for m, d in page.evaluate('window.historyCalls')[after_delete:])
         if not ja:
             exercise_pages(page, ctx, url, out)
         return totals
@@ -251,7 +303,7 @@ def main(build, out):
         track_history_access(sender)
         sender.get_by_text('Synthetic data for device testing', exact=True).click()
         frames = []
-        for hours, minutes, n in [(4, 1, 3), (24, 15, 2)]:
+        for hours, minutes, n in [(4, 1, 3), (24, 15, 2), (1, 1, 1)]:
             sender.get_by_label('Measurement duration').select_option(str(hours))
             sender.get_by_label('Aggregation interval').select_option(str(minutes))
             frames.append(sample_images(sender, n))
