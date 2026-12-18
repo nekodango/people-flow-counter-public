@@ -416,13 +416,18 @@ h2 button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
   width: 100%;
+  min-width: 0;
+  scroll-margin-block: 0.5rem;
+  overflow-wrap: anywhere;
   border: 0;
   padding: 0;
   font-weight: inherit;
   text-align: start;
 }
 h2 button span {
+  flex: none;
   color: #475569;
 }
 .history-actions {
