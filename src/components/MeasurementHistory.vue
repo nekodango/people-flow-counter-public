@@ -452,12 +452,16 @@ h2 button span {
 }
 .interval-selector {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
 .interval-selector select {
+  max-width: 100%;
   padding-inline: 0.5rem;
+  scroll-margin-block: 0.5rem;
 }
 .minute-table {
   overflow-x: auto;
