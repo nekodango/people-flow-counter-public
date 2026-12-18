@@ -6,6 +6,7 @@ import type { CameraDevice, CameraFacingMode } from '@/types/camera'
 const { t } = useI18n({ useScope: 'global' })
 
 defineProps<{
+  detectionError?: boolean
   devices: readonly CameraDevice[]
   selectedDeviceId: string
   facingMode: CameraFacingMode | null
@@ -40,6 +41,9 @@ function handleDetectionOverlayChange(event: Event): void {
 
 <template>
   <section class="camera-controls" aria-labelledby="camera-controls-heading">
+    <span v-if="detectionError" class="detection-error-hint" aria-hidden="true">
+      ⚠ <span>{{ t('detection.status.unavailable') }}</span> ↓
+    </span>
     <div class="camera-controls-heading">
       <h3 id="camera-controls-heading">{{ t('camera.controls.heading') }}</h3>
       <div class="camera-quick-controls">
@@ -117,6 +121,8 @@ function handleDetectionOverlayChange(event: Event): void {
 
 <style scoped>
 .camera-controls {
+  position: relative;
+  container: camera-controls / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.75rem;
@@ -124,6 +130,26 @@ function handleDetectionOverlayChange(event: Event): void {
   border: 1px solid #cbd5e1;
   border-radius: 0.75rem;
   background: #f8fafc;
+}
+
+/* Point to the alert below the controls without covering a target or the video. */
+.detection-error-hint {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  padding-inline: 0.5rem;
+  border-radius: 0.375rem;
+  background: #991b1b;
+  color: white;
+  line-height: 1.2;
+}
+
+@container camera-controls (width < 20rem) {
+  .detection-error-hint span {
+    display: none;
+  }
 }
 
 .camera-controls-heading {
@@ -142,9 +168,12 @@ function handleDetectionOverlayChange(event: Event): void {
   gap: 0.5rem;
 }
 
-.camera-settings-toggle {
-  min-height: 44px;
-  white-space: nowrap;
+.camera-quick-controls,
+.camera-settings-toggle,
+.detection-overlay-toggle {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .camera-settings-panel {
@@ -168,6 +197,7 @@ function handleDetectionOverlayChange(event: Event): void {
 }
 
 .detection-overlay-toggle input {
+  flex-shrink: 0;
   width: 1.25rem;
   height: 1.25rem;
   margin: 0;
@@ -213,6 +243,16 @@ function handleDetectionOverlayChange(event: Event): void {
 .camera-stop-button {
   align-self: end;
   min-width: 6.5rem;
+}
+
+@container camera-controls (width < 18rem) {
+  .camera-settings-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .button-row button {
+    flex-basis: 6rem;
+  }
 }
 
 @media (max-width: 959px) {
