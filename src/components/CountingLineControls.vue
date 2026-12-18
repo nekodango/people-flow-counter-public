@@ -131,8 +131,12 @@ defineExpose({ focusEditor, focusSettingButton })
 
 <style scoped>
 .counting-line-controls {
+  /* Allow room for “counting” plus button padding and borders. The 34% floor
+     caps the grid at two tracks even when the heading spans the entire row.
+     Keep the absolute preparation hint anchored to the workspace grid. */
+  --line-button-width: 6.375rem;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(clamp(34%, var(--line-button-width), 100%), 1fr));
   gap: 0.75rem;
   padding: 1rem;
   border: 1px solid #cbd5e1;
@@ -178,6 +182,11 @@ defineExpose({ focusEditor, focusSettingButton })
 .line-setting-button,
 .reverse-direction-button {
   width: 100%;
+  min-width: 0;
+}
+
+.counting-line-controls button {
+  overflow-wrap: anywhere;
 }
 
 .line-setting-status {
@@ -216,7 +225,7 @@ defineExpose({ focusEditor, focusSettingButton })
 }
 
 .button-row button {
-  flex: 1;
+  flex: 1 1 var(--line-button-width);
 }
 
 @media (max-width: 959px) {
@@ -224,8 +233,6 @@ defineExpose({ focusEditor, focusSettingButton })
     padding: 0.875rem;
   }
 
-  .line-setting-button,
-  .reverse-direction-button,
   .button-row button {
     min-width: 0;
   }
