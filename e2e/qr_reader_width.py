@@ -6,7 +6,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 from qr_csv_visibility import language, seed
-from qr_receive import button, serve, setup_camera
+from qr_receive import LOCAL_MINUTE, LOCAL_SESSION, button, serve, setup_camera
 
 
 def check_document(page, width, case):
@@ -115,6 +115,79 @@ def check_local_heading(page, lang, width, scale):
     check_state(False, keyboard=False)
 
 
+def open_local_detail(page):
+    # Use the completed local v1 fixture in the isolated, still-empty heading test page.
+    page.evaluate("""([session, minute]) => new Promise((resolve, reject) => {
+      const request = indexedDB.open('people-flow-counter', 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        db.createObjectStore('sessions', {keyPath: 'sessionId'}).createIndex('startedAt', 'startedAt');
+        db.createObjectStore('minutes', {keyPath: ['sessionId', 'minuteStart']});
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(['sessions', 'minutes'], 'readwrite');
+        tx.objectStore('sessions').add(session);
+        tx.objectStore('minutes').add(minute);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+        db.close();
+      };
+      request.onerror = () => reject(request.error);
+    })""", [LOCAL_SESSION, LOCAL_MINUTE])
+    language(page, "en")
+    page.locator("#history-heading button").click()
+    page.locator("#history-content [data-session]").click()
+    expect(page.locator("#history-content .qr-export > button")).to_be_visible()
+
+
+def check_interval(page, width, font_size):
+    page.set_viewport_size({"width": width, "height": 720})
+    page.evaluate("n => document.documentElement.style.fontSize = n + 'px'", font_size)
+    detail = page.locator("#history-content")
+    select = detail.locator(".interval-selector select")
+    expect(select).to_have_accessible_name("Aggregation interval")
+    detail.locator(".delete-button").focus()
+    page.keyboard.press("Tab")
+    expect(select).to_be_focused()
+    for minutes in (1, 5, 15, 60):
+        page.keyboard.press("Home" if minutes == 1 else "ArrowDown")
+        expect(select).to_have_value(str(minutes))
+        expect(select.locator("option:checked")).to_have_text(
+            "1 minute" if minutes == 1 else f"{minutes} minutes"
+        )
+        case = (width, font_size, minutes)
+        check_document(page, width, case)
+        box = select.evaluate("""el => {
+          const label = el.labels[0];
+          const parent = label.parentElement.getBoundingClientRect();
+          const l = label.getBoundingClientRect(), s = el.getBoundingClientRect();
+          const css = getComputedStyle(el);
+          const ring = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+          // Native selects can silently clip text. Measure the width with the arrow and all options.
+          const copy = el.cloneNode(true);
+          copy.style.cssText = 'position: fixed; visibility: hidden; width: max-content; max-width: none';
+          label.append(copy);
+          const natural = copy.getBoundingClientRect().width;
+          copy.remove();
+          return {label: l, select: s, natural, ring,
+                  fits: parent.left <= l.left && l.right <= parent.right &&
+                        l.left <= s.left && s.right <= l.right && s.height >= 44 &&
+                        label.scrollWidth <= label.clientWidth && s.width >= natural &&
+                        ring > 0 && s.left >= ring && s.right + ring <= innerWidth &&
+                        s.top >= ring && s.bottom + ring <= innerHeight};
+        }""")
+        assert box["fits"], (case, box)
+        assert detail.locator(".minute-table").evaluate("""table => {
+          const end = table.scrollWidth - table.clientWidth;
+          table.scrollLeft = end;
+          const reached = end > 0 && table.scrollLeft === end && scrollX === 0;
+          table.scrollLeft = 0;
+          return reached;
+        }"""), case
+        expect(detail.get_by_role("dialog")).to_have_count(0)
+
+
 def check_history(browser, url):
     page = browser.new_page(locale="en-US")
     seed(browser, url, page)
@@ -150,6 +223,9 @@ def main(build):
                     if width <= 390:
                         check_reader(page, lang, width, scale)
                     check_local_heading(page, lang, width, scale)
+        open_local_detail(page)
+        for width, font_size in ((320, 24), (320, 32), (375, 32), (390, 32)):
+            check_interval(page, width, font_size)
         assert page.evaluate("window.cameraRequests") == 0
         page.close()
         check_history(browser, url)
