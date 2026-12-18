@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
   <div
     class="camera-stage"
     :class="{ 'camera-stage--empty': !hasSource }"
-    :style="{ aspectRatio: videoAspectRatio }"
+    :style="{ aspectRatio: hasSource ? videoAspectRatio : 'auto' }"
   >
     <video
       ref="videoElement"
@@ -189,7 +189,22 @@ onBeforeUnmount(() => {
 
 .camera-stage--empty {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
+  min-height: max-content;
+}
+
+/* Keep the usual capped 16:9 placeholder, but let its controls require more height. */
+.camera-stage--empty::before {
+  content: '';
+  grid-area: 1 / 1;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: inherit;
+}
+
+.camera-stage--empty .camera-video {
+  position: absolute;
 }
 
 .camera-video {
