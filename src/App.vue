@@ -697,7 +697,19 @@ onBeforeUnmount(() => {
           <p v-if="error" class="error-message" role="alert">
             {{ cameraErrorMessage }}
           </p>
-          <p v-if="poseError" class="error-message" role="alert">
+        </div>
+
+        <div v-if="showCameraControls || poseError" class="model-notice">
+          <span class="model-notice-size" aria-hidden="true">
+            {{ t('detection.error.modelLoadFailed') }}
+          </span>
+          <span class="model-notice-size" aria-hidden="true">
+            {{ t('detection.error.backendUnavailable') }}
+          </span>
+          <span class="model-notice-size" aria-hidden="true">
+            {{ t('detection.error.inferenceFailed') }}
+          </span>
+          <p v-if="poseError" class="error-message pose-error" role="alert">
             {{ poseErrorMessage }}
           </p>
         </div>
@@ -705,6 +717,7 @@ onBeforeUnmount(() => {
         <CameraControls
           v-if="showCameraControls && !isLineEditing"
           class="primary-operation"
+          :detection-error="!!poseError"
           :devices="devices"
           :selected-device-id="selectedDeviceId"
           :facing-mode="facingMode"
@@ -772,6 +785,7 @@ onBeforeUnmount(() => {
         <CameraControls
           v-if="showCameraControls && isLineEditing"
           class="secondary-operation"
+          :detection-error="!!poseError"
           :devices="devices"
           :selected-device-id="selectedDeviceId"
           :facing-mode="facingMode"
@@ -793,7 +807,12 @@ onBeforeUnmount(() => {
         <section v-if="debugEnabled" class="pose-status-panel" aria-labelledby="pose-heading">
           <div class="pose-status-heading">
             <h3 id="pose-heading">Pose Detector</h3>
-            <p role="status">{{ poseStatusLabel }}</p>
+            <div class="detector-status">
+              <span v-for="key in POSE_STATUS_KEYS" :key="key" aria-hidden="true">{{
+                t(key)
+              }}</span>
+              <p role="status">{{ poseStatusLabel }}</p>
+            </div>
           </div>
 
           <dl class="pose-metrics">
@@ -1139,6 +1158,7 @@ h1 {
 }
 
 .camera-panel {
+  container: camera-panel / inline-size;
   padding: 1.25rem;
   border: 1px solid #cbd5e1;
   border-radius: 0.875rem;
@@ -1183,6 +1203,7 @@ h1 {
 }
 
 .workspace-grid {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 0.8fr);
   grid-template-areas:
@@ -1223,11 +1244,12 @@ h1 {
 }
 
 .camera-empty-state {
-  position: absolute;
+  grid-area: 1 / 1;
   z-index: 3;
-  inset: 0;
+  width: 100%;
   display: grid;
-  place-content: center;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   justify-items: center;
   gap: 1rem;
   padding: 1rem;
@@ -1240,6 +1262,9 @@ h1 {
 }
 
 .camera-start-button {
+  min-width: min(8rem, 100%);
+  max-width: 100%;
+  scroll-margin-block: 0.75rem;
   border-color: #60a5fa;
   background: #2563eb;
   color: #ffffff;
@@ -1311,6 +1336,63 @@ h1 {
   border-radius: 0.5rem;
   background: #fef2f2;
   color: #b91c1c;
+}
+
+/* Keep the alert before the controls in reading order, but never insert a row
+   above a button while the user is pressing it. */
+.workspace-grid > .model-notice {
+  order: 1;
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+/* Keep downstream targets still through load, warm-up and failure. The tallest
+   localized message sets the row height at the current width and text size. */
+.model-notice,
+.detector-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.model-notice > *,
+.detector-status > * {
+  grid-area: 1 / 1;
+}
+
+.model-notice > * {
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid transparent;
+}
+
+.model-notice .pose-error {
+  border-color: #fca5a5;
+}
+
+.model-notice-size,
+.detector-status > span {
+  visibility: hidden;
+}
+
+.detector-status {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+/* Use the reserved row for the existing preparation hint. Keep its DOM
+   association with the line button and replace it in place on failure. */
+.workspace-grid .line-setting-gate-description {
+  order: 1;
+}
+
+.workspace-grid:has(.model-notice) .line-setting-gate-description {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  padding: 0.25rem 0.5rem;
+  text-align: center;
 }
 
 .debug-details {
@@ -1737,6 +1819,18 @@ h1 {
 
   .debug-details summary {
     padding: 0.5rem 0.75rem;
+  }
+}
+
+/* The controls column alone needs 15–18rem, before the gap and camera. */
+@container camera-panel (width < 27rem) {
+  .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: none;
+  }
+
+  .workspace-grid > * {
+    grid-area: auto;
   }
 }
 </style>
