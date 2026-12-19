@@ -7,7 +7,7 @@
   "branches": {
     "main": {
       "manifestBlob": "e67582920c1faf4459af0e37342669f9a7072d91",
-      "lockBlob": "37e1300a388d14620bc9f169d76b9537e96927d1",
+      "lockBlob": "67ba10604ac7993a2e17f1cd0899c872b2dc143c",
       "counts": {
         "prod": 60,
         "dev": 415,
@@ -19,7 +19,7 @@
     },
     "staging": {
       "manifestBlob": "6f53f84b6d7ce27d08f305d74d250e7df1b69e14",
-      "lockBlob": "50924cd58de3241d01ebcbde753caffe789cb965",
+      "lockBlob": "00d02099f0634b28f9a5908ee28138e1c46830b7",
       "counts": {
         "prod": 62,
         "dev": 415,

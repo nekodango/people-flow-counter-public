@@ -17,7 +17,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { compareRun } from './compare.mjs'
 
 const repository = 'nekodango/people-flow-counter-public'
-const expectedDigest = 'f3d646d8a6dec20aea1d6edee1afdfad1880ebb0a1634e6d4b8d26d9f34f36fe'
+const expectedDigest = 'b10b4dd1602a69218fe72235834b0438b064fba52e97f54312033a868b81af2b'
 const registry = 'https://registry.npmjs.org/'
 const names = ['package.json', 'package-lock.json']
 const branches = ['main', 'staging']
