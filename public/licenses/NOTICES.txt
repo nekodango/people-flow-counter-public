@@ -420,7 +420,7 @@ Tyche-i — Samuel Neves and Filipe Araujo
 Code emitted by the build tools
 ===============================
 
-Vite 8.2.6 — module preload helpers — https://github.com/vitejs/vite
+Vite 8.3.8 — module preload helpers — https://github.com/vitejs/vite
 # Vite core license
 Vite is released under the MIT license:
 
@@ -448,7 +448,7 @@ SOFTWARE.
 
 # Licenses of bundled dependencies
 The published Vite artifact additionally contains code with the following licenses:
-Apache-2.0, BSD-2-Clause, CC0-1.0, ISC, MIT
+BSD-2-Clause, CC0-1.0, ISC, MIT
 
 # Bundled dependencies:
 
