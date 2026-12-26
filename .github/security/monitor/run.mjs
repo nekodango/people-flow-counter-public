@@ -17,7 +17,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { compareRun } from './compare.mjs'
 
 const repository = 'nekodango/people-flow-counter-public'
-const expectedDigest = 'b10b4dd1602a69218fe72235834b0438b064fba52e97f54312033a868b81af2b'
+const expectedDigest = '962e37da8f263a831cde5d149cc28b8a153e1be03aecabb202da5a1ac8fa2235'
 const registry = 'https://registry.npmjs.org/'
 const names = ['package.json', 'package-lock.json']
 const branches = ['main', 'staging']
@@ -537,7 +537,7 @@ function render({ rows, grades, commits, runtime, now, base, inputs, scheduled }
     if (grade !== 'B' || !incomplete) lines.push('- ' + grade + '　' + actions[grade])
   lines.push(
     '',
-    '対象はプロジェクト依存のみ。R01～R05、R07～R08、R10～R11 は別途手動管理です。npm内蔵依存、tar上流告知、署名・provenance、Vercel実効版等は対象外です。',
+    '対象はプロジェクト依存のみ。R01～R05、R07～R08、R09（2027年1月11日 JSTに手動再確認）、R10～R11 は別途手動管理です。npm内蔵依存、tar上流告知、署名・provenance、Vercel実効版等は対象外です。',
     '',
   )
   const summary = lines.join('\n')

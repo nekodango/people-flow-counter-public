@@ -16,7 +16,7 @@ People Flow Counterの独自部分は Copyright 2026 nekodango、MIT Licenseで�
 | [TensorFlow.js Models pose-detection 2.1.3](https://github.com/tensorflow/tfjs-models/tree/pose-detection-v2.1.3/pose-detection) | Apache-2.0 | Google LLC。MoveNetのローダー、推論処理、追跡・フィルターのJavaScriptを配信。モデル重みは別配信。[リリース原文](https://github.com/tensorflow/tfjs-models/blob/pose-detection-v2.1.3/LICENSE) |
 | [long.js 4.0.0](https://github.com/dcodeIO/long.js) | Apache-2.0 | npmの著者表示はDaniel Wirtz。READMEはGoogle Closure Library由来と明記。インストール済みの `long/LICENSE` に個別の権利者名は記されていない |
 | [seedrandom 3.0.5](https://github.com/davidbau/seedrandom) | MIT | David Bau。主実装のMIT本文と、Aleaの原作者Johannes Baagøeの個別MIT表示を同梱。他の疑似乱数アルゴリズムの原作者も同梱テキストに記載 |
-| [Vite 8.2.6](https://github.com/vitejs/vite)、[Vite Vue plugin 6.0.8](https://github.com/vitejs/vite-plugin-vue)、[Rolldown 1.2.19](https://github.com/rolldown/rolldown) | MIT | ビルドツールのうちpreload、Vue export、モジュール相互運用の短いヘルパーが配信JSに入る。VoidZero、Vite contributors、Evan Youほか各原文の表示、preloadのGuy Bedfordへの帰属、Rolldownの `THIRD-PARTY-LICENSE`（Rollup contributors、Evan Wallace）を同梱 |
+| [Vite 8.3.8](https://github.com/vitejs/vite)、[Vite Vue plugin 6.0.8](https://github.com/vitejs/vite-plugin-vue)、[Rolldown 1.2.19](https://github.com/rolldown/rolldown) | MIT | ビルドツールのうちpreload、Vue export、モジュール相互運用の短いヘルパーが配信JSに入る。VoidZero、Vite contributors、Evan Youほか各原文の表示、preloadのGuy Bedfordへの帰属、Rolldownの `THIRD-PARTY-LICENSE`（Rollup contributors、Evan Wallace）を同梱 |
 | [Microsoft TypeScriptの生成ヘルパー](https://github.com/microsoft/tslib) | 0BSD | Microsoft Corporation。上流のコンパイル済みJSに `__awaiter` 等を含む。ヘルパーを生成したコンパイラーの版は不明。ロックされた `tslib` は2.4.0で、この版のライセンス全文を同梱。独立したtslibモジュールはチャンク一覧にない |
 
 TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICENSEがありません。実装ヘッダー、上流の該当リリースのLICENSE、Apache公式本文を照合しました。該当リリースのツリーと使用パッケージから、別途同梱すべき独立のApache NOTICEファイルは見つかりませんでした。seedrandomは実装ファイル自体に許諾全文を収録しています。Viteの自動抽出で本文が空になるこれらのパッケージも、配布用全文に収録しています。[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0)
@@ -33,7 +33,7 @@ TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICEN
 
 ## 間接依存・開発環境
 
-2026年12月17日、Debian 13（Linux x64）で npm 11.21.3 の `npm ci` を実行し、ルートを除く478ロックパス（実パッケージ名と版の組合せ457件）を照合しました。429件が導入済みで、49件は未導入の任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
+2026年12月26日、Debian 13（Linux x64）で npm 11.21.3 の `npm ci` を実行し、ルートを除く478ロックパス（実パッケージ名と版の組合せ458件）を照合しました。429件が導入済みで、49件は未導入の任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
 
 | 台帳の配布区分 | ロックパス数 | 配布時の扱い |
 |---|---:|---|

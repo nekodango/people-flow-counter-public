@@ -2,11 +2,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { auditScope, definitions, github, monitor, validateDefinitions } from './run.mjs'
+import { auditScope, definitions, github, validateDefinitions } from './run.mjs'
+import { historicalMonitor } from './historical-monitor.mjs'
+import './current-checks.mjs'
 
-const baseline = JSON.parse(readFileSync(new URL('./baseline.json', import.meta.url)))
+const { baseline, monitor } = await historicalMonitor()
 const context = {
   repository: 'nekodango/people-flow-counter-public',
   ref: 'refs/heads/main',
