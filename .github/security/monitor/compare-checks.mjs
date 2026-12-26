@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compareAudit, compareRun } from './compare.mjs'
 
-const reviewed = JSON.parse(readFileSync(new URL('./baseline.json', import.meta.url), 'utf8'))
+const reviewed = JSON.parse(
+  readFileSync(new URL('./fixtures/pre-abl.json', import.meta.url), 'utf8'),
+)
 const pose = '@tensorflow-models/pose-detection'
 const utils = '@vue/test-utils'
 const beautify = 'js-beautify'
@@ -1009,4 +1011,31 @@ test('a direct-only package cannot invent a higher aggregate severity', () => {
   const b = s.branches.main
   for (const item of findings(b).minimatch.via) item.severity = 'low'
   assertAnomaly(one(s), 'severity-conflict')
+})
+
+// The comparison scenarios above deliberately model the previous exposure.
+// Test the migrated reference separately, using the recorded all-scope report.
+test('current reference retains R06, all prior severe IDs and the confirmed parse5 fix', () => {
+  const current = JSON.parse(readFileSync(new URL('./baseline.json', import.meta.url)))
+  const { vulnerabilities } = JSON.parse(
+    readFileSync(new URL('./fixtures/abl-brace-all.json', import.meta.url)),
+  )
+  const [review] = current.reviews
+  assert.equal(current.reviews.length, 1)
+  assert.equal(review.id, 'R06')
+  assert.equal(review.scope, 'development')
+  assert.deepEqual(review.routes, reviewed.reviews.find((r) => r.id === 'R06').routes)
+  assert.deepEqual(
+    current.resolvedSevere.toSorted(),
+    [...reviewed.resolvedSevere, 'GHSA-wp8c-jm64-5g84'].sort(),
+  )
+  assert.deepEqual(Object.keys(current.packages).sort(), Object.keys(vulnerabilities).sort())
+  const ids = []
+  for (const [name, item] of Object.entries(vulnerabilities)) {
+    const { range, severity, fixAvailable } = item
+    assert.deepEqual(current.packages[name], { range, severity, fixAvailable })
+    for (const v of item.via) if (typeof v === 'object') ids.push(v.url.split('/').at(-1))
+  }
+  assert.deepEqual(current.advisories.map((v) => v.id).sort(), ids.sort())
+  assert(!ids.includes('GHSA-6jwq-xf8q-xcwh'))
 })
