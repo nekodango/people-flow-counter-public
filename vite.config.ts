@@ -3,7 +3,6 @@ import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import vueDevTools from 'vite-plugin-vue-devtools'
 import { privacyNotice } from './build/privacyNotice.ts'
 
 const packageJson = JSON.parse(
@@ -21,7 +20,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version),
   },
-  plugins: [privacyNotice(), vue(), vueDevTools()],
+  plugins: [privacyNotice(), vue()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
