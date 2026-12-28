@@ -111,7 +111,7 @@
     {
       "id": "R06",
       "scope": "development",
-      "deadline": "2026-12-26",
+      "deadline": "2027-01-02",
       "routes": [
         [
           "node_modules/@vue/test-utils@2.4.11",
