@@ -33,7 +33,7 @@ TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICEN
 
 ## 間接依存・開発環境
 
-2026年12月26日、Debian 13（Linux x64）で npm 11.21.3 の `npm ci` を実行し、ルートを除く478ロックパス（実パッケージ名と版の組合せ458件）を照合しました。429件が導入済みで、49件は未導入の任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
+2026年12月28日、Debian 13（Linux x64）で npm 11.21.3 の `npm ci --ignore-scripts --no-audit --no-fund` を実行し、ルートを除く394ロックパス（実パッケージ名と版の組合せ377件）を照合しました。345件が導入済みで、49件は未導入の任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
 
 | 台帳の配布区分 | ロックパス数 | 配布時の扱い |
 |---|---:|---|
@@ -41,7 +41,7 @@ TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICEN
 | `entry` | 1 | Vueの直接の入口。残る4個の実装パッケージとともに表示 |
 | `helper` | 3 | 生成ヘルパーの出所。各ツールの実行環境は配布しない |
 | `non-shipped` | 47 | 通常依存・peerのうち当該パッケージのモジュールがチャンクにないもの。例はMediaPipe Pose、WebGPU・WASMバックエンド、型定義、コンパイラー、ビルド時にプライバシー説明をHTML化する server-renderer。アプリに同梱する場合は再調査 |
-| `dev` | 363 | ローカルの開発・テスト・ビルド依存。IndexedDBの単体テストで使う fake-indexeddb も含む。ツール自体を再配布する場合は当該パッケージと内包物の条件を確認 |
+| `dev` | 279 | ローカルの開発・テスト・ビルド依存。IndexedDBの単体テストで使う fake-indexeddb も含む。ツール自体を再配布する場合は当該パッケージと内包物の条件を確認 |
 | `optional-absent` | 49 | この環境で未導入のネイティブ依存43件とRolldownのWASM関連6件。今回、未導入のRolldownネイティブ14件とWASM関連6件のnpm梱包を確認。ほか3件は過去の調査記録を保持し、残り26件の個別アーカイブの著作権・NOTICEは未確認 |
 
 Rolldown 1.2.19が追加した任意の `@rolldown/binding-wasm32-wasi` とその依存5件は、今回のビルド環境には導入されず、ブラウザにも配信されません。`@napi-rs/wasm-runtime@1.2.6` のMIT本文は[該当版の上流LICENSE](https://github.com/napi-rs/napi-rs/blob/4fff029f67693d08be0ff16818eb9ead2637a99e/LICENSE)で照合しました。ツールを再配布する場合は、同梱の `dist/fs.js` にあるMIT・BSD-3-Clauseの表示と、`@tybys/wasm-util` が記載するNode.js由来のコードにも注意してください。
@@ -56,7 +56,7 @@ Rolldown 1.2.19が追加した任意の `@rolldown/binding-wasm32-wasi` とそ�
 - Lintで使う `eslint-scope@9.1.3` は `esrecurse@4.3.0` のコードを内包しています。独立した依存はなくなりましたが、[lib/visitor.js](https://github.com/eslint/js/blob/74c5949121d1d4d8a711711edb6635d79c4b9eb7/packages/eslint-scope/lib/visitor.js) と `dist/eslint-scope.cjs` に Copyright (C) 2014 Yusuke Suzuki <utatane.tea@gmail.com> とBSD-2-Clause全文があります。ソース再配布時は著作権表示、2条件、免責条項を保持し、バイナリ再配布時はこれらを添付文書等に掲載してください。
 - `file-entry-cache@11.1.5` と `flat-cache@6.1.23` の同梱MIT本文は © Jared Wray と記載しています。旧版（それぞれ8.0.0、4.0.1）では Roy Riojas と Jared Wray の連名でした。旧版のコードを再配布する場合は当時の表示を保持してください。
 - 開発用の `hashery@1.5.1` のブラウザ向けファイルには `hookified@1.15.1` が、`qified` 配下の `hookified@2.2.0` のブラウザ向けファイルにはBabel由来のOxcヘルパーが含まれます。いずれもこのBetaのチャンクには入りません。ツールを再配布する際のMIT表示と本文の所在は台帳に記録しています。
-- `lightningcss`／各ネイティブ版はMPL-2.0、`caniuse-lite` はCC-BY-4.0、`mdn-data` はCC0-1.0です。開発用ツールやデータ自体を同梱する際は、該当するソース提供・帰属等の条件を個別に扱います。ほかにISC、BSD-2-Clause、BSD-3-Clause、BlueOak-1.0.0、MIT-0等があります。
+- `lightningcss`／各ネイティブ版はMPL-2.0、`mdn-data` はCC0-1.0です。開発用ツールやデータ自体を同梱する際は、該当するソース提供・帰属等の条件を個別に扱います。ほかにISC、BSD-2-Clause、BSD-3-Clause、BlueOak-1.0.0、MIT-0等があります。
 - npm梱包に全文がない一部の非配布依存では標準本文を参照しています。例は `eastasianwidth@0.2.0`、`natural-compare@1.4.0`、旧 `tr46@0.0.3` です。旧 `keyv@4.5.4` の調査ではnpm梱包から版固有の完全な許諾文を確認できませんでした。現行の開発用 `keyv@5.6.0` では同梱の `LICENSE` にMIT全文と Luke Childs（2017–2021）、Jared Wray（2021–2022）の著作権表示を確認しました。開発用 `saxes@6.0.0` の上流文書には、ISCに加え組込み部分のMIT表示があります。
 
 ## 素材とソース履歴

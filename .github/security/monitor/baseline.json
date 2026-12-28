@@ -6,27 +6,27 @@
   },
   "branches": {
     "main": {
-      "manifestBlob": "232c0316437fec886bf161cc82448e30d495955a",
-      "lockBlob": "0a1b59ff045527098bd99119c418872a10e32488",
+      "manifestBlob": "a5b5846d2a060f8749ee4548defeac4884645f89",
+      "lockBlob": "5a3996f21cc60295442462472c67daa360b6a9b4",
       "counts": {
         "prod": 60,
-        "dev": 415,
+        "dev": 331,
         "optional": 53,
         "peer": 4,
         "peerOptional": 0,
-        "total": 478
+        "total": 394
       }
     },
     "staging": {
-      "manifestBlob": "67f941a2d4eac49cc4e37dd8f9b327f77fe41a2e",
-      "lockBlob": "9d7f3552648ae07f92c8b02bef65115f3defbeb4",
+      "manifestBlob": "adcad9119935acda9417405c217db0dfb4f66b94",
+      "lockBlob": "21bc990cabce1705603349ce6d0a4b9557ee18bc",
       "counts": {
         "prod": 62,
-        "dev": 415,
+        "dev": 331,
         "optional": 53,
         "peer": 4,
         "peerOptional": 0,
-        "total": 480
+        "total": 396
       }
     }
   },
