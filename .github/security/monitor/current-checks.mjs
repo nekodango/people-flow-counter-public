@@ -10,12 +10,12 @@ const current = JSON.parse(raw)
 const recorded = JSON.parse(readFileSync(new URL('./fixtures/abl-brace-all.json', import.meta.url)))
 const inputs = {
   main: {
-    manifestBlob: '232c0316437fec886bf161cc82448e30d495955a',
-    lockBlob: '0a1b59ff045527098bd99119c418872a10e32488',
+    manifestBlob: 'a5b5846d2a060f8749ee4548defeac4884645f89',
+    lockBlob: '5a3996f21cc60295442462472c67daa360b6a9b4',
   },
   staging: {
-    manifestBlob: '67f941a2d4eac49cc4e37dd8f9b327f77fe41a2e',
-    lockBlob: '9d7f3552648ae07f92c8b02bef65115f3defbeb4',
+    manifestBlob: 'adcad9119935acda9417405c217db0dfb4f66b94',
+    lockBlob: '21bc990cabce1705603349ce6d0a4b9557ee18bc',
   },
 }
 const main = '1'.repeat(40)
@@ -44,7 +44,7 @@ function source(branch) {
     'node_modules/glob/node_modules/minimatch': item('9.0.9'),
     'node_modules/editorconfig/node_modules/minimatch': item('9.0.9'),
   }
-  const total = branch === 'main' ? 478 : 480
+  const total = branch === 'main' ? 394 : 396
   for (let n = Object.keys(packages).length; n <= total; n++)
     packages['node_modules/pad' + n] = item('1.0.0')
   return { ...inputs[branch], files: { branch }, lockfile: { lockfileVersion: 3, packages } }
@@ -52,6 +52,9 @@ function source(branch) {
 
 function report(branch, scope, finding) {
   const audit = structuredClone(recorded)
+  // Replay the saved findings after removing 84 development paths from both locks.
+  audit.metadata.dependencies.dev -= 84
+  audit.metadata.dependencies.total -= 84
   if (branch === 'staging') {
     audit.metadata.dependencies.prod += 2
     audit.metadata.dependencies.total += 2
@@ -125,7 +128,7 @@ async function replay({ time = due - 1, hold, corrupt, finding } = {}) {
   return { out, calls }
 }
 
-test('current digest and both ABL-brace inputs complete all four scopes offline', async () => {
+test('current digest and both post-removal inputs complete all four scopes offline', async () => {
   const { out, calls } = await replay()
   assert.deepEqual(calls, ['main/all', 'main/production', 'staging/all', 'staging/production'])
   assert.equal(out.exitCode, 0)
@@ -171,7 +174,7 @@ for (const hold of Object.keys(inputs)) {
   })
 }
 
-for (const offset of [0, 1]) {
+for (const offset of [0, 1, 2]) {
   test('current R06 JST deadline, day +' + offset, async () => {
     const { out } = await replay({ time: due + offset * 86400000 })
     assert.equal(out.exitCode, 1)
