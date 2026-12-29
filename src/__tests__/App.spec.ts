@@ -86,7 +86,7 @@ describe('App', () => {
     for (const article of notice.findAll('article')) {
       expect(article.find('h3').exists()).toBe(true)
       expect(article.get('code').text()).toBe('tfhub.dev')
-      expect(article.get('a[href="./THIRD_PARTY_NOTICES.md"]').text()).toBeTruthy()
+      expect(article.get('a[href="./THIRD_PARTY_NOTICES.html"]').text()).toBeTruthy()
     }
     expect(notice.get('[lang="ja"] strong').text()).toBe('アプリ配信元')
     expect(notice.get('[lang="en"] strong').text()).toBe('Start camera')

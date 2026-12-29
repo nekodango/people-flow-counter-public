@@ -1,12 +1,14 @@
 # People Flow Counter · Online Beta
 
-Try counting foot traffic with your own camera. People Flow Counter uses Google’s MoveNet model to estimate poses and track people in your browser. Draw a line across a walking route and the app counts crossings in each direction as **IN** or **OUT**. A camera-equipped phone, tablet, or computer is enough. No dedicated counting equipment is required.
+People Flow Counter uses Google’s MoveNet model to estimate poses in your browser. The app uses detection boxes and temporary tracking IDs to follow movement between frames without identifying people. Draw a line across a walking route and the app counts crossings in each direction as **IN** or **OUT**. A camera-equipped phone, tablet, or computer is enough. No dedicated counting equipment is required.
+
+**Please try the online Beta where only you appear on camera.** We do not currently recommend installing it where others may enter the frame or using it in public spaces.
 
 ![People Flow Counter showing the counting line and an OUT count of 1](./docs/images/demo-screenshot.png)
 
 **[Open the live demo (online Beta)](https://people-flow-counter-public.vercel.app/)**
 
-Camera video stays in your browser. The first model download requires an internet connection. [Privacy notice](./PRIVACY.md) · [日本語の使い方](#日本語)
+The app does not record camera video. Video and measurement results stay in your browser. Loading the app and downloading MoveNet require an internet connection. [Privacy notice](./PRIVACY.md) · [日本語の使い方](#日本語)
 
 ## Quick Demo
 
@@ -15,6 +17,8 @@ This edited clip shows a crossing in each direction. One adds 1 to OUT and the o
 ![The OUT and IN counters update beside the camera view as people cross the line](./docs/images/demo-counting.gif)
 
 ## Try it with your camera
+
+If someone else enters the frame, end any active session with **Finish measurement**. Then select **Stop camera** in **Camera settings** and adjust the camera angle before restarting.
 
 1. Open People Flow Counter in your browser. Use the **Language** menu at the top to switch between English and 日本語.
 2. Select **Start camera** and allow camera access when prompted. To choose another available camera or switch between front and rear, open **Camera settings**.
@@ -31,23 +35,42 @@ Use a browser with camera access and working WebGL. Open the app over HTTPS, or 
 
 - As of December 2, 2026, the online Beta has passed testing over HTTPS on Vercel in **Chrome on Mac** and **Safari on iPhone**.
 - A user tested autosave and session history in a dedicated Phase B/C build on Mac Chrome and iPhone Safari. Autosave is off in the public online Beta. [Phase B/C device test results (Japanese)](./docs/testing/phase-bc-real-device-validation-2026-12.md)
-- **Earlier performance tests** checked how detection quality adjusts to device speed on Mac, Xperia 1 II, iPad, Teclast T50 mini, and moto g64 5G. There is no recorded retest of the current Beta on those mobile devices. [Device test notes (Japanese)](./docs/performance/phase-5-real-device-validation.md)
+- **Earlier performance tests** checked how detection quality adjusts to device speed on Mac, Xperia 1 II, iPad, Teclast T50 mini, and moto g64 5G. There is no recorded retest of the current Beta on Xperia 1 II, iPad, or Teclast T50 mini. [Device test notes (Japanese)](./docs/performance/phase-5-real-device-validation.md)
 - Compatibility with other browser and device combinations is unverified.
+
+### Live camera check (December 29, 2026)
+
+The administrator tested the public online Beta alone using each device’s live camera feed. They ran each condition separately, ended each measurement manually, and reported that the final **IN / OUT** counts matched expectations in all six measurements.
+
+| Condition                                 | Expected | iPhone (Safari) | moto g64 5G (Chrome) |
+| ----------------------------------------- | -------- | --------------- | -------------------- |
+| Empty frame for 30 seconds                | 0 / 0    | 0 / 0           | 0 / 0                |
+| One crossing, right to left on screen     | 0 / 1    | 0 / 1           | 0 / 1                |
+| Four round trips at a normal walking pace | 4 / 4    | 4 / 4           | 4 / 4                |
+
+Individual crossings were not matched by time. This check did not cover long distances, multiple people, public spaces, or extended use. The deployed revision was not recorded.
 
 ## Beta limits
 
-- The browser downloads MoveNet from Google’s TensorFlow Hub on first use. Starting a new page or reloading offline is unsupported.
-- Only the latest finished result is kept in page memory. Reloading or closing the page loses it. Copy down any numbers you need. The Beta has no persistent result storage, session history, or QR export.
+- The browser requests MoveNet separately when person detection first loads. Starting a new page or reloading offline is unsupported.
+- The public Beta keeps the latest finished result in page memory only. Reloading or closing the page loses it. Copy down any numbers you need. It does not save results persistently, show session history, or export CSV files or QR codes.
+- The public Beta accepts live camera input only. You cannot load local videos for evaluation. Features may differ in development and test builds.
 - If person detection fails during measurement, the app ends the session and warns that counts up to the interruption may be incomplete. Stop and restart the camera before trying again. Hiding the page or losing camera input also ends the session.
 - Device speed, lighting, distance, and people blocking one another can cause missed or false counts. Accuracy and suitability in crowds, libraries, and other public facilities are unverified. Do not rely on these counts alone for safety-critical decisions.
 
 ## 日本語
 
-People Flow Counterは、ご自身のカメラで人の通過回数を試せるオンラインBetaです。特別な人数計測機器は不要です。カメラ付き端末のブラウザ内でMoveNetによる姿勢推定と人物追跡を行い、設定した線を横切るたびに方向別に **IN** または **OUT** を集計します。カメラ映像はブラウザ内で処理します。[プライバシーについて](./PRIVACY.md#日本語)
+People Flow Counterは、ご自身のカメラで通過回数を計測できるオンラインBetaです。特別な人数計測機器は不要です。端末のブラウザ内でGoogleのMoveNetが姿勢を推定し、アプリが検出枠と一時的な追跡IDでフレーム間の動きを追います。本人の識別は行いません。設定した線を横切るたびに方向別に **IN** または **OUT** を集計します。
+
+**現在のオンラインBetaは、ご自身だけが映る環境でお試しください。** 第三者が映り得る場所への設置や、公共空間での使用は、現時点では推奨していません。
+
+アプリはカメラ映像を録画・送信せず、計測結果もサーバーに送りません。アプリの読み込みとMoveNetの取得には通信が必要です。[プライバシーについて](./PRIVACY.md#日本語)
 
 [オンラインBetaを開く](https://people-flow-counter-public.vercel.app/) · [カウントの様子を見る（編集済みGIF）](#quick-demo)
 
 ### 使い方
+
+第三者が映った場合は、計測中なら先に「計測を終了」を押し、「カメラ設定」の「Camera停止」でカメラを止めてください。再開前に画角を見直してください。
 
 1. ブラウザでPeople Flow Counterを開きます。画面上部の「言語」で日本語と英語を切り替えられます。
 2. 「Camera開始」を押し、ブラウザに求められたらカメラの利用を許可します。端末に複数のカメラがある場合は「カメラ設定」でカメラの選択や前面・背面の切替ができます。
@@ -63,9 +86,26 @@ People Flow Counterは、ご自身のカメラで人の通過回数を試せる�
 - カメラの利用許可とWebGLが必要です。HTTPSまたは開発時の `localhost` で開いてください。スマートフォン・タブレットの縦画面・横画面に応じて配置が変わり、タッチ・マウス・ペンで線を引けます。
 - 2026年12月2日時点で、VercelのHTTPS環境で **MacのChrome** と **iPhoneのSafari** によるオンラインBetaの実機試験に合格しています。
 - 利用者がMacのChromeとiPhoneのSafariで、Phase B・Cの専用テストビルドの自動保存と計測履歴を確認しました。公開中のオンラインBetaでは自動保存はOFFです。[Phase B・Cの実機検証記録](./docs/testing/phase-bc-real-device-validation-2026-12.md)
-- 過去にはMac、Xperia 1 II、iPad、Teclast T50 mini、moto g64 5Gで端末性能に応じた推論品質の調整を確認しました。これらのモバイル端末で現行Betaを再試験した記録はありません。その他の端末・ブラウザの組み合わせも未検証です。[過去の実機試験記録](./docs/performance/phase-5-real-device-validation.md)
-- 初回はGoogleのTensorFlow Hubから推論モデルを取得するため通信が必要です。オフラインでの新規起動・再読み込みには対応していません。
-- 直前に終了した計測結果はページのメモリ内だけに残り、再読み込みやページを閉じると失われます。必要な数値は控えてください。結果の永続保存、計測履歴、QR出力は未実装です。
+- 過去にはMac、Xperia 1 II、iPad、Teclast T50 mini、moto g64 5Gで端末性能に応じた推論品質の調整を確認しました。Xperia 1 II、iPad、Teclast T50 miniで現行Betaを再試験した記録はありません。[過去の実機試験記録](./docs/performance/phase-5-real-device-validation.md)
+- その他の端末・ブラウザの組み合わせは未検証です。
+
+#### ライブ計測の確認（2026年12月29日）
+
+管理者が1人で公開オンラインBetaを使い、各端末のカメラ映像を直接入力して3条件を個別に計測しました。管理者の申告では、全6項目を手動で終了し、いずれも **IN / OUT** の最終集計が期待値と一致しました。
+
+| 条件                 | 期待値 | iPhone（Safari） | moto g64 5G（Chrome） |
+| -------------------- | ------ | ---------------- | --------------------- |
+| 無人30秒             | 0 / 0  | 0 / 0            | 0 / 0                 |
+| 片道1回（画面右→左） | 0 / 1  | 0 / 1            | 0 / 1                 |
+| 通常歩行4往復        | 4 / 4  | 4 / 4            | 4 / 4                 |
+
+個々の通過を時刻で照合していません。遠距離、複数人、公共空間、長時間の利用は今回の確認範囲外です。試験時の配信SHAは記録されていません。
+
+#### オンラインBetaの制約
+
+- 人物検出の初回準備時に、ブラウザがMoveNetを別途取得します。オフラインでの新規起動・再読み込みには対応していません。
+- 公開Betaでは、直前に終了した計測結果はページのメモリ内だけに残り、再読み込みやページを閉じると失われます。必要な数値は控えてください。結果の永続保存、計測履歴、CSV・QR出力は利用できません。
+- 公開Betaの入力はカメラのライブ映像のみです。評価用のローカル動画は読み込めません。開発・試験用ビルドとは利用できる機能が異なる場合があります。
 - 計測中に人物検出がエラーで継続できなくなると、自動的に中断します。結果には中断時点の値と、通過人数に漏れがある可能性が表示されます。再度試すときはカメラを停止してから起動してください。ページが非表示になったときやカメラ入力が途切れたときも計測は終了します。
 - 端末性能、明るさ、距離、人物の重なりなどにより、見逃しや誤検出が起こり得ます。混雑した場所や図書館などの公共施設での精度・利用適性は保証していません。安全に関わる判断には、計測値を単独で使わないでください。
 
