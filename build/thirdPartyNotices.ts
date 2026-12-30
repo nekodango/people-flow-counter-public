@@ -77,6 +77,20 @@ export async function renderThirdPartyNotices(source: string, css: string): Prom
   }
   if (!sections.has('movenet')) throw new Error('Missing MoveNet section')
 
+  // Keep the English text in the Markdown. Each top-level node produces one item.
+  const article = content.slice(1)
+  const start = nodes.findIndex(
+    (node) =>
+      node.type === 'heading' &&
+      node.depth === 3 &&
+      node.children[0]?.type === 'text' &&
+      node.children[0].value === 'How People Flow Counter uses MoveNet',
+  )
+  if (start < 0) throw new Error('Missing English MoveNet summary')
+  const next = nodes.findIndex((node, i) => i > start && node.type === 'heading' && node.depth <= 3)
+  const end = next < 0 ? nodes.length : next
+  const summary = h('section', { id: 'movenet-en', lang: 'en' }, article.slice(start, end))
+
   const body = h('body', [
     h('header', [
       h('div', { class: 'wrap bar' }, [
@@ -87,11 +101,11 @@ export async function renderThirdPartyNotices(source: string, css: string): Prom
     h('main', { class: 'wrap' }, [
       h('div', { lang: 'en' }, [content[0]]),
       h('p', { class: 'lead' }, '使用しているソフトウェアとモデルのライセンス・帰属表示です。'),
-      h(
-        'p',
-        { class: 'intro', lang: 'en' },
-        'These notices are in Japanese. The full license texts are available in English.',
-      ),
+      h('p', { class: 'intro', lang: 'en' }, [
+        'These notices are in Japanese, with an ',
+        h('a', { href: '#movenet-en' }, 'English summary of how we use MoveNet'),
+        '. The full license texts are available in English.',
+      ]),
       h('nav', { class: 'resources', 'aria-label': '主要資料 / Key resources' }, [
         shortcut('#movenet', 'MoveNet の概要', 'MoveNet section', '↓'),
         shortcut(requiredLink('公式モデルカード'), '公式モデルカード', 'Model card · PDF', '↗'),
@@ -103,7 +117,7 @@ export async function renderThirdPartyNotices(source: string, css: string): Prom
           h('strong', '目次 / Contents'),
           ...Array.from(sections, ([id, text]) => h('a', { href: `#${id}` }, text)),
         ]),
-        h('article', content.slice(1)),
+        h('article', [...article.slice(0, start), summary, ...article.slice(end)]),
       ]),
       h('footer', [h('a', { href: '#top' }, 'ページの先頭へ / Back to top ↑')]),
     ]),

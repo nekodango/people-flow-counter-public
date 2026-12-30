@@ -63,7 +63,9 @@ describe('standalone third-party notices', () => {
               .map((cell) => cell.trim())
           : [plain]
       })
-    const blocks = document.querySelectorAll('h1, article h2, article p, article th, article td')
+    const blocks = document.querySelectorAll(
+      'h1, article h2, article h3, article p, article th, article td',
+    )
     expect(Array.from(blocks, (block) => block.textContent)).toEqual(text)
     expect(document.querySelectorAll('article li')).toHaveLength(
       markdown.match(/^(?:-|\d+\.) /gm)?.length ?? 0,
@@ -80,6 +82,30 @@ describe('standalone third-party notices', () => {
         (label) => expected.find(([name]) => name === label)?.[1],
       ),
     ])
+  })
+
+  it('links directly to the English summary within the existing MoveNet section', async () => {
+    const { document } = new JSDOM(await renderThirdPartyNotices(markdown, css)).window
+    expect(document.querySelector('.intro[lang="en"] a')?.getAttribute('href')).toBe('#movenet-en')
+    expect(document.querySelectorAll('#movenet-en')).toHaveLength(1)
+    const summary = document.querySelector('article > section#movenet-en[lang="en"]')
+    expect(summary?.querySelector('h3')?.textContent).toContain('MoveNet')
+    expect(document.querySelector('#movenet ~ #movenet-en')).toBe(summary)
+    expect(document.querySelector('#movenet ~ h2 ~ #movenet-en')).toBeNull()
+    expect(summary?.querySelector('h2')).toBeNull()
+    expect(summary?.textContent).toContain('temporary tracking IDs')
+    expect(summary?.textContent).toContain('surveillance')
+  })
+
+  it('ends the English block at the next subsection and escapes text from the source', async () => {
+    const source = markdown.replace(
+      '### How People Flow Counter uses MoveNet',
+      '### How People Flow Counter uses MoveNet\n\n`<img>`\n\n### 補足\n\n補足文',
+    )
+    const { document } = new JSDOM(await renderThirdPartyNotices(source, css)).window
+    expect(document.querySelector('#movenet-en code')?.textContent).toBe('<img>')
+    expect(document.querySelector('#movenet-en img')).toBeNull()
+    expect(document.querySelector('#movenet-en + h3')?.textContent).toBe('補足')
   })
 
   it.each([
