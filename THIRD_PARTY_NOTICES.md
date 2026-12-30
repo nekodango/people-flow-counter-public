@@ -31,6 +31,16 @@ TensorFlow.jsとpose-detectionの該当npmパッケージにはルートのLICEN
 
 現行版ではモデル名・提供元・版・ライセンス・モデルカードを明示し、配布する推論コードのライセンス全文を添付します。モデルの取得には外部配信サービスの条件も関わります。将来、重みをGit、Vercel、オフラインパック等から再配布するときは、取得した正確な版と来歴を記録し、その配布物に含まれるライセンス、著作権表示、適用されるNOTICEを確認して同梱します。変更したファイルには変更表示を付け、モデルカードと用途説明も配布先で読めるようにします。[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
+### How People Flow Counter uses MoveNet
+
+**Counting crossings.** Your browser downloads Google’s MoveNet MultiPose Lightning v1 and runs it on your device to estimate body poses. The online Beta uses temporary tracking IDs to follow movement between frames. It counts crossings of the line you draw as IN or OUT based on the direction of travel.
+
+**Privacy.** The app does not record video, save still images, recognize faces, or identify people. It does not send camera frames, pose data, tracking IDs, or counts to a server.
+
+**Trying the Beta.** Please make sure only you appear on camera. We do not currently recommend using the Beta in public spaces or anywhere others might enter the frame.
+
+**Scope of use.** The MoveNet model card lists surveillance and identity recognition as out of scope. Before recommending public use, we want to clarify whether Google considers continuous counting of passersby in public spaces a form of surveillance, even if the app reports only aggregate counts.
+
 ## 間接依存・開発環境
 
 2026年12月28日、Debian 13（Linux x64）で npm 11.21.3 の `npm ci --ignore-scripts --no-audit --no-fund` を実行し、ルートを除く394ロックパス（実パッケージ名と版の組合せ377件）を照合しました。345件が導入済みで、49件は未導入の任意依存です。台帳にはnpmエイリアス・ネストした重複も個別に残し、パッケージ名、版、直接／間接の関係、配布範囲、宣言・確認したライセンス、帰属、プロジェクトURL、全文の所在、追加表示、確認事項を記載しています。[全依存の台帳（TSV）](./docs/licenses/npm-inventory.tsv)
