@@ -1,0 +1,296 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: #243449;
+  font:
+    1rem/1.85 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.wrap {
+  width: min(72rem, 92%);
+  margin: auto;
+}
+
+a {
+  color: #174fc2;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  color: #072c88;
+}
+
+article a {
+  word-break: keep-all;
+}
+
+:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+
+header {
+  border-bottom: 1px solid #dce4ef;
+}
+
+.bar,
+.brand {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.bar {
+  justify-content: space-between;
+  padding-block: 1rem;
+  font-size: 0.875rem;
+}
+
+.brand {
+  color: #10243f;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.brand::before {
+  content: '⇄';
+  background: #2156ca;
+  color: white;
+  font:
+    bold 1.25rem/1.55 system-ui,
+    sans-serif;
+  text-align: center;
+  width: 1.95rem;
+  border-radius: 0.5rem;
+}
+
+h1,
+h2 {
+  color: #0d213c;
+  line-height: 1.32;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: clamp(1.5rem, 4vw, 3rem) 0 0.75rem;
+  font-size: clamp(1.9rem, 4vw, 3.1rem);
+  letter-spacing: -0.035em;
+}
+
+p {
+  margin: 0 0 1rem;
+}
+
+.lead {
+  margin-bottom: 0.3rem;
+  text-wrap: balance;
+}
+
+.intro {
+  font-size: 0.95rem;
+  color: #53677f;
+  line-height: 1.55;
+}
+
+.resources {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 1.6rem 0 2.75rem;
+  border-radius: 0.85rem;
+  gap: 0.65rem;
+}
+
+.resources a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 0.2rem;
+  padding: 1.15rem;
+  font-weight: 700;
+  color: #143e95;
+  background: #eef4ff;
+  border-radius: 0.7rem;
+  text-decoration: none;
+  line-height: 1.45;
+}
+
+.resources a:first-child {
+  background: #194fbe;
+  color: white;
+}
+
+.resources a:hover {
+  box-shadow: inset 0 0 0 2px #6594f9;
+}
+
+.resources small {
+  grid-row: 2;
+  font-weight: 450;
+}
+
+.arrow {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  gap: 3.25rem;
+}
+
+.contents {
+  position: sticky;
+  top: 1rem;
+  align-self: start;
+  display: grid;
+  gap: 1rem;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.contents a {
+  color: #3e546f;
+  text-decoration: none;
+  border-left: 2px solid #d4dfee;
+  padding-left: 0.85rem;
+}
+
+.contents a:hover {
+  border-color: #2156ca;
+  color: #174fc2;
+}
+
+h2 {
+  margin: 2.4rem 0 1rem;
+  font-size: 1.4rem;
+  padding-top: 1.4rem;
+  border-top: 1px solid #dae3ef;
+  scroll-margin-top: 1rem;
+}
+
+h2:target {
+  color: #174fc2;
+}
+
+code {
+  padding: 0.1em 0.24em;
+  border-radius: 0.3em;
+  background: #f0f3f8;
+  font:
+    0.91em/1.5 ui-monospace,
+    monospace;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  margin-block: 1.3rem;
+  border: 1px solid #d6e0ed;
+  border-radius: 0.7rem;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 42rem;
+  table-layout: fixed;
+  font-size: 0.92rem;
+  line-height: 1.7;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 0.85rem 1rem;
+  vertical-align: top;
+}
+
+th {
+  background: #edf2f9;
+  color: #1e3656;
+}
+
+th:first-child {
+  width: 24%;
+}
+
+th:nth-child(2) {
+  width: 17%;
+}
+
+td {
+  border-top: 1px solid #dce4ef;
+}
+
+.numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+ul,
+ol {
+  padding-left: 1.4rem;
+}
+
+footer {
+  border-top: 1px solid #dce4ef;
+  margin-top: 2rem;
+  padding-block: 1.5rem;
+  font-size: 0.9rem;
+  text-align: right;
+}
+
+@media (max-width: 60rem) {
+  .contents {
+    display: none;
+  }
+  .layout {
+    display: block;
+  }
+  .resources {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-block: 1.25rem 1.75rem;
+    gap: 0.5rem;
+  }
+  .resources a {
+    padding: 0.8rem;
+    font-size: 0.9rem;
+  }
+}
+
+@media (max-width: 45rem) {
+  .table-scroll::before {
+    content: '↔ 横にスクロール / Scroll horizontally';
+    display: block;
+    position: sticky;
+    left: 0;
+    padding: 0.4rem 1rem;
+    font-size: 0.8rem;
+    color: #3e546f;
+  }
+}
+
+@media (max-width: 24rem) {
+  .resources a {
+    font-size: 0.84rem;
+    padding: 0.65rem 0.5rem;
+  }
+  .arrow,
+  .brand::before {
+    display: none;
+  }
+  .bar {
+    font-size: 0.8rem;
+  }
+  .brand {
+    font-size: 0.9rem;
+  }
+}
