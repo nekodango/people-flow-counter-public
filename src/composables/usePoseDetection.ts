@@ -297,9 +297,11 @@ export function usePoseDetection(options: UsePoseDetectionOptions = {}) {
       return
     }
 
+    const scheduledGeneration = generation
     if (typeof videoElement.requestVideoFrameCallback === 'function') {
       frameRequestMode = 'video'
       frameRequestId = videoElement.requestVideoFrameCallback((frameTime) => {
+        if (scheduledGeneration !== generation) return
         frameRequestId = null
         frameRequestMode = null
         scheduleNextFrame()
@@ -310,6 +312,7 @@ export function usePoseDetection(options: UsePoseDetectionOptions = {}) {
 
     frameRequestMode = 'animation'
     frameRequestId = requestAnimationFrame((frameTime) => {
+      if (scheduledGeneration !== generation) return
       frameRequestId = null
       frameRequestMode = null
       scheduleNextFrame()

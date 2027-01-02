@@ -18,6 +18,7 @@ import CountingLineControls from '@/components/CountingLineControls.vue'
 import CountingLineOverlay from '@/components/CountingLineOverlay.vue'
 import MeasurementHistory from '@/components/MeasurementHistory.vue'
 import PoseOverlay from '@/components/PoseOverlay.vue'
+import { useCameraZoom } from '@/composables/useCameraZoom'
 import { useCamera } from '@/composables/useCamera'
 import { useCountingLine, type CountingLineMessageCode } from '@/composables/useCountingLine'
 import { useLineCrossing } from '@/composables/useLineCrossing'
@@ -227,6 +228,49 @@ const overlaySourceWidth = computed(() => sourceWidth.value || cameraVideoWidth.
 const overlaySourceHeight = computed(() => sourceHeight.value || cameraVideoHeight.value)
 const isLineEditing = computed(() => editingMode.value !== 'inactive')
 const showCameraControls = computed(() => status.value === 'active' || status.value === 'switching')
+const cameraLocked = computed(
+  () =>
+    isBusy.value ||
+    !isActive.value ||
+    isMeasurementRunning.value ||
+    qrCameraInUse.value ||
+    reconfigurationState.value === 'reconfiguring' ||
+    isDetectionOptimizing.value,
+)
+const zoomLocked = computed(
+  () =>
+    cameraLocked.value ||
+    isLineEditing.value ||
+    !isDetectionReadyForInteraction.value ||
+    !!poseError.value,
+)
+const zoom = useCameraZoom({
+  locked: () => zoomLocked.value,
+  invalidate() {
+    finishMeasurement('source-lost')
+    if (isLineEditing.value) cancelLineEditing(false)
+    // Detach the detector only. Keep the preview and its live track during the switch.
+    setVideoElement(null)
+    resetLineCrossing()
+  },
+  resume: setVideoElement,
+})
+const zoomDisplay = zoom.display
+const viewUsable = zoom.usable
+const confirmedLineEpoch = ref(0)
+const directionEpoch = ref(0)
+const needsLine = computed(() => confirmedLineEpoch.value !== zoom.epoch.value)
+const needsDirection = computed(() => directionEpoch.value !== zoom.epoch.value)
+const viewPrepared = computed(
+  () =>
+    viewUsable.value &&
+    (zoom.epoch.value === 0 || (inferenceTimestamp.value !== null && poseError.value === null)),
+)
+function confirmDirection() {
+  if (needsLine.value || zoomLocked.value || !viewPrepared.value || !zoom.check()) return
+  directionEpoch.value = zoom.epoch.value
+}
+
 type DetectionPreparationStage = 'camera' | 'detection' | 'adjusting' | 'ready'
 type DetectionNoticeKind = Exclude<DetectionPreparationStage, 'ready'> | 'optimization'
 const DETECTION_NOTICE_KEYS: Record<
@@ -257,6 +301,7 @@ const detectionPreparationStage = computed<DetectionPreparationStage>(() => {
   return 'detection'
 })
 const detectionNoticeKind = computed<DetectionNoticeKind | null>(() => {
+  if (!viewUsable.value) return null
   if (detectionPreparationStage.value !== 'ready') return detectionPreparationStage.value
   if (isDetectionReadyForInteraction.value && isDetectionOptimizing.value) return 'optimization'
   return null
@@ -278,6 +323,8 @@ const lineEditingGateReason = computed<'preparing' | 'optimizing' | null>(() => 
 const canEditLine = computed(
   () =>
     !isMeasurementRunning.value &&
+    !qrCameraInUse.value &&
+    viewPrepared.value &&
     isActive.value &&
     !isBusy.value &&
     isDetectionReadyForInteraction.value &&
@@ -303,6 +350,9 @@ const hasValidConfirmedLine = computed(() => {
 })
 const canStartMeasurement = computed(
   () =>
+    viewPrepared.value &&
+    !needsLine.value &&
+    !needsDirection.value &&
     !deletingHistory.value &&
     !qrCameraInUse.value &&
     !qrWriting.value &&
@@ -335,6 +385,7 @@ watch(
       !appUnmounting && previousStream !== null && nextStream === null && isMeasurementRunning.value
     if (finishedForSourceLoss) finishMeasurement('source-lost')
     if (isLineEditing.value) cancelLineEditing(false)
+    zoom.detach()
     setVideoElement(null)
     if (!finishedForSourceLoss) resetLineCrossing()
   },
@@ -351,6 +402,7 @@ watch(
       if (nextSourceWidth <= 0 || nextSourceHeight <= 0) resetLineCrossing()
       return
     }
+    if (!zoom.check() || needsLine.value || needsDirection.value) return
     if (!acceptsFrameTimestamp(nextInferenceTimestamp)) return
     if (getPublishedInferenceSequence() <= inferenceSequenceAtBoundary) return
     processPoses(nextPoses, nextSourceWidth, nextSourceHeight, nextInferenceTimestamp)
@@ -391,7 +443,7 @@ function handleLocaleChange(event: Event): void {
 }
 
 function startMeasurement(): void {
-  if (!canStartMeasurement.value) return
+  if (!canStartMeasurement.value || !zoom.check()) return
   startMeasurementSession({
     sourceKind: 'camera',
     directionMapping: { inDirection: inDirection.value },
@@ -412,10 +464,11 @@ function finishMeasurement(reason: MeasurementEndReason): void {
 function handleDirectionReverse(): void {
   if (isMeasurementRunning.value) return
   reverseDirection()
+  if (zoom.epoch.value) directionEpoch.value = -1
 }
 
 function beginLineEditing(): void {
-  if (!canEditLine.value || isLineEditing.value) return
+  if (!canEditLine.value || isLineEditing.value || !zoom.check()) return
   // pauseを先に同期実行し、すでにqueueされたPose watcherもdomainへ到達させない。
   pauseLineCrossing()
   beginEditing()
@@ -497,9 +550,12 @@ function handleDraftCancel(messageCode?: CountingLineMessageCode): void {
 }
 
 function confirmLineEditing(): void {
+  if (!isLineEditing.value || !zoom.check()) return
   const confirmedLine = confirmDraft(overlaySourceWidth.value, overlaySourceHeight.value)
   if (!confirmedLine) return
 
+  confirmedLineEpoch.value = zoom.epoch.value
+  if (zoom.epoch.value) directionEpoch.value = -1
   setLineCrossingLine(confirmedLine)
   resumeLineCrossing()
   void restoreLineSettingFocus()
@@ -533,7 +589,12 @@ function handleDebugToggle(event: Event): void {
 function handleVideoChange(video: HTMLVideoElement | null): void {
   cameraVideoWidth.value = video?.videoWidth ?? 0
   cameraVideoHeight.value = video?.videoHeight ?? 0
-  setVideoElement(video)
+  if (!video || !stream.value) {
+    zoom.detach()
+    setVideoElement(null)
+    return
+  }
+  zoom.attach(stream.value, video)
 }
 
 function handleStartCamera(): void {
@@ -543,13 +604,13 @@ function handleStartCamera(): void {
 }
 
 function handleDeviceChange(deviceId: string): void {
-  if (isMeasurementRunning.value) return
+  if (cameraLocked.value || !viewUsable.value) return
   cancelLineEditing(false)
   void switchDevice(deviceId)
 }
 
 function handleFacingModeChange(nextFacingMode: CameraFacingMode): void {
-  if (isMeasurementRunning.value) return
+  if (cameraLocked.value || !viewUsable.value) return
   cancelLineEditing(false)
   void switchFacingMode(nextFacingMode)
 }
@@ -561,7 +622,15 @@ function handleStopCamera(): void {
 }
 
 function handleVisibilityChange(): void {
-  if (document.hidden && isMeasurementRunning.value) finishMeasurement('page-hidden')
+  zoom.handleVisibilityChange()
+  if (!document.hidden) return
+  finishMeasurement('page-hidden')
+  if (isBusy.value) stopCamera()
+}
+
+function handlePageHide(): void {
+  finishMeasurement('page-hidden')
+  if (isActive.value || isBusy.value) stopCamera()
 }
 
 function handlePointerUpCompatibility(): void {
@@ -570,6 +639,7 @@ function handlePointerUpCompatibility(): void {
 
 onMounted(() => {
   window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('pagehide', handlePageHide)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   document.addEventListener('pointerup', handlePointerUpCompatibility, {
     capture: true,
@@ -580,6 +650,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   appUnmounting = true
   window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('pagehide', handlePageHide)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   document.removeEventListener('pointerup', handlePointerUpCompatibility, true)
 })
@@ -654,6 +725,7 @@ onBeforeUnmount(() => {
             <template #overlay>
               <CountingLineOverlay
                 :line="line"
+                :hide-confirmed="needsLine"
                 :draft-line="draftLine"
                 :editing-mode="editingMode"
                 :source-width="overlaySourceWidth"
@@ -723,7 +795,14 @@ onBeforeUnmount(() => {
           :facing-mode="facingMode"
           :show-detection-overlay="showDetectionOverlay"
           :camera-settings-open="cameraSettingsOpen"
-          :controls-disabled="isBusy || !isActive || isMeasurementRunning"
+          :controls-disabled="cameraLocked || !viewUsable"
+          :zoom="zoomDisplay"
+          :zoom-disabled="zoomLocked"
+          :needs-line="needsLine"
+          :needs-direction="needsDirection && !needsLine && !isLineEditing"
+          @zoom-change="zoom.change"
+          @verify-normal="zoom.verifyNormal"
+          @confirm-direction="confirmDirection"
           :stop-disabled="isMeasurementRunning || (!isActive && !isBusy)"
           @device-change="handleDeviceChange"
           @facing-mode-change="handleFacingModeChange"
@@ -791,7 +870,14 @@ onBeforeUnmount(() => {
           :facing-mode="facingMode"
           :show-detection-overlay="showDetectionOverlay"
           :camera-settings-open="cameraSettingsOpen"
-          :controls-disabled="isBusy || !isActive || isMeasurementRunning"
+          :controls-disabled="cameraLocked || !viewUsable"
+          :zoom="zoomDisplay"
+          :zoom-disabled="zoomLocked"
+          :needs-line="needsLine"
+          :needs-direction="needsDirection && !needsLine && !isLineEditing"
+          @zoom-change="zoom.change"
+          @verify-normal="zoom.verifyNormal"
+          @confirm-direction="confirmDirection"
           :stop-disabled="isMeasurementRunning || (!isActive && !isBusy)"
           @device-change="handleDeviceChange"
           @facing-mode-change="handleFacingModeChange"

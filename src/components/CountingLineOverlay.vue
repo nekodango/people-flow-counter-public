@@ -17,6 +17,7 @@ const { t } = useI18n({ useScope: 'global' })
 
 const props = withDefaults(
   defineProps<{
+    hideConfirmed?: boolean
     line: NormalizedLineSegment
     draftLine?: NormalizedLineSegment | null
     editingMode?: LineEditingMode
@@ -146,6 +147,7 @@ const accessibleLabel = computed(() => {
   if (props.editingMode === 'awaiting-start') return t('line.accessibility.editingAwaiting')
   if (props.editingMode === 'drawing') return t('line.accessibility.editingDrawing')
   if (props.editingMode === 'preview') return t('line.accessibility.editingPreview')
+  if (props.hideConfirmed) return t('line.accessibility.needsLine')
   return props.inDirection === 'A_TO_B'
     ? t('line.accessibility.aToBIn')
     : t('line.accessibility.bToAIn')
@@ -326,7 +328,7 @@ onBeforeUnmount(() => {
       role="img"
       :aria-label="accessibleLabel"
     >
-      <template v-if="geometry">
+      <template v-if="geometry && !hideConfirmed">
         <line
           class="counting-line"
           :class="{ 'counting-line--editing': isEditing }"

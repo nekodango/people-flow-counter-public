@@ -181,7 +181,12 @@ export function useCamera() {
         return
       }
 
-      const settings = videoTrack.getSettings()
+      let settings: MediaTrackSettings = {}
+      try {
+        settings = videoTrack.getSettings?.() ?? {}
+      } catch {
+        // Settings are optional for an ordinary 1× preview.
+      }
       selectedDeviceId.value = settings.deviceId ?? requestedDeviceId
       facingMode.value = resolveFacingMode(videoTrack, settings, preferredFacingMode)
 
