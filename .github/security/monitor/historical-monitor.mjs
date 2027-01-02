@@ -10,9 +10,20 @@ import { pathToFileURL } from 'node:url'
 
 const historicalPin = 'b10b4dd1602a69218fe72235834b0438b064fba52e97f54312033a868b81af2b'
 
-export async function historicalMonitor() {
-  const data = readFileSync(new URL('./fixtures/pre-abl.json', import.meta.url))
-  assert.equal(createHash('sha256').update(data).digest('hex'), historicalPin)
+export function historicalMonitor() {
+  return pinnedFixture('pre-abl.json', historicalPin)
+}
+
+export function preA1Monitor() {
+  return pinnedFixture(
+    'pre-a1.json',
+    '19a8322079fe3d133793b2e20a93f91414c2ed170a3d209e275365180f7e2716',
+  )
+}
+
+async function pinnedFixture(fileName, pin) {
+  const data = readFileSync(new URL('./fixtures/' + fileName, import.meta.url))
+  assert.equal(createHash('sha256').update(data).digest('hex'), pin)
 
   // Only substitute the literal pin in an isolated test copy. The on-disk
   // reference, the digest guard and the runner's failure paths stay in use.
@@ -24,7 +35,7 @@ export async function historicalMonitor() {
   copyFileSync(new URL('./compare.mjs', import.meta.url), join(dir, 'compare.mjs'))
   writeFileSync(join(dir, 'baseline.json'), data)
   const file = join(dir, 'run.mjs')
-  writeFileSync(file, source.replace(pins[0], `const expectedDigest = '${historicalPin}'`))
+  writeFileSync(file, source.replace(pins[0], `const expectedDigest = '${pin}'`))
   const { monitor } = await import(pathToFileURL(file).href)
   return { baseline: JSON.parse(data), monitor }
 }
