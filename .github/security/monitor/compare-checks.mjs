@@ -1015,8 +1015,8 @@ test('a direct-only package cannot invent a higher aggregate severity', () => {
 
 // The comparison scenarios above deliberately model the previous exposure.
 // Test the migrated reference separately, using the recorded all-scope report.
-test('current reference retains R06, all prior severe IDs and the confirmed parse5 fix', () => {
-  const current = JSON.parse(readFileSync(new URL('./baseline.json', import.meta.url)))
+test('pre-A1 reference retains R06, all prior severe IDs and the confirmed parse5 fix', () => {
+  const current = JSON.parse(readFileSync(new URL('./fixtures/pre-a1.json', import.meta.url)))
   const { vulnerabilities } = JSON.parse(
     readFileSync(new URL('./fixtures/abl-brace-all.json', import.meta.url)),
   )
@@ -1038,4 +1038,16 @@ test('current reference retains R06, all prior severe IDs and the confirmed pars
   }
   assert.deepEqual(current.advisories.map((v) => v.id).sort(), ids.sort())
   assert(!ids.includes('GHSA-6jwq-xf8q-xcwh'))
+})
+
+test('current reference has no accepted findings or pending deadlines and keeps all 12 severe IDs', () => {
+  const current = JSON.parse(readFileSync(new URL('./baseline.json', import.meta.url)))
+  assert.deepEqual(current.reviews, [])
+  assert.deepEqual(current.packages, {})
+  assert.deepEqual(current.advisories, [])
+  assert.equal(current.resolvedSevere.length, 12)
+  assert.deepEqual(
+    current.resolvedSevere.toSorted(),
+    [...reviewed.resolvedSevere, 'GHSA-wp8c-jm64-5g84'].sort(),
+  )
 })

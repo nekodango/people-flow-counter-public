@@ -17,7 +17,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { compareRun } from './compare.mjs'
 
 const repository = 'nekodango/people-flow-counter-public'
-const expectedDigest = '19a8322079fe3d133793b2e20a93f91414c2ed170a3d209e275365180f7e2716'
+const expectedDigest = 'abfe991c05046cb68fd6a10e5fa1b33497dfbc841b4677d13628582fd81afaad'
 const registry = 'https://registry.npmjs.org/'
 const names = ['package.json', 'package-lock.json']
 const branches = ['main', 'staging']
@@ -521,6 +521,7 @@ function render({ rows, grades, commits, runtime, now, base, inputs, scheduled }
   }
   lines.push('', '### 再評価期限（JST・自動延長なし）', '')
   if (!base) lines.push('基準未確認')
+  else if (base.reviews?.length === 0) lines.push('自動監視の対象となる再評価期限はありません。')
   for (const review of base?.reviews ?? []) {
     lines.push('- ' + review.id + '　' + review.deadline)
     for (const row of rows) {

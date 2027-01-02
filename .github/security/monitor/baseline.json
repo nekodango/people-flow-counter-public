@@ -7,26 +7,26 @@
   "branches": {
     "main": {
       "manifestBlob": "a5b5846d2a060f8749ee4548defeac4884645f89",
-      "lockBlob": "5a3996f21cc60295442462472c67daa360b6a9b4",
+      "lockBlob": "78bc8234c2e59819760a95152b7472740a637bde",
       "counts": {
         "prod": 60,
-        "dev": 331,
-        "optional": 53,
+        "dev": 296,
+        "optional": 52,
         "peer": 4,
         "peerOptional": 0,
-        "total": 394
+        "total": 359
       }
     },
     "staging": {
       "manifestBlob": "adcad9119935acda9417405c217db0dfb4f66b94",
-      "lockBlob": "21bc990cabce1705603349ce6d0a4b9557ee18bc",
+      "lockBlob": "de4f73563a862bac34441235e210e566bd813cfa",
       "counts": {
         "prod": 62,
-        "dev": 331,
-        "optional": 53,
+        "dev": 296,
+        "optional": 52,
         "peer": 4,
         "peerOptional": 0,
-        "total": 396
+        "total": 361
       }
     }
   },
@@ -44,88 +44,7 @@
     "GHSA-wp8c-jm64-5g84",
     "GHSA-xjj6-f33q-929c"
   ],
-  "packages": {
-    "editorconfig": {
-      "range": "1.0.3 - 3.0.2",
-      "severity": "moderate",
-      "fixAvailable": true
-    },
-    "glob": {
-      "range": "9.0.0 - 13.0.7",
-      "severity": "moderate",
-      "fixAvailable": true
-    },
-    "js-beautify": {
-      "range": ">=1.14.9",
-      "severity": "moderate",
-      "fixAvailable": true
-    },
-    "minimatch": {
-      "range": "7.0.0 - 11.0.7",
-      "severity": "moderate",
-      "fixAvailable": true
-    }
-  },
-  "advisories": [
-    {
-      "id": "GHSA-3g3m-2fjr-6pw4",
-      "name": "glob",
-      "severity": "moderate",
-      "range": ">=9.0.0 <13.0.7",
-      "cwe": [
-        "CWE-400"
-      ],
-      "cvss": {
-        "score": 0,
-        "vectorString": null
-      }
-    },
-    {
-      "id": "GHSA-g3hv-75wg-m249",
-      "name": "minimatch",
-      "severity": "moderate",
-      "range": ">=7.0.0 <11.0.1",
-      "cwe": [
-        "CWE-405"
-      ],
-      "cvss": {
-        "score": 0,
-        "vectorString": null
-      }
-    },
-    {
-      "id": "GHSA-c859-jr93-m5j4",
-      "name": "minimatch",
-      "severity": "moderate",
-      "range": ">=7.4.0 <=11.0.7",
-      "cwe": [
-        "CWE-116"
-      ],
-      "cvss": {
-        "score": 5.4,
-        "vectorString": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N"
-      }
-    }
-  ],
-  "reviews": [
-    {
-      "id": "R06",
-      "scope": "development",
-      "deadline": "2027-01-02",
-      "routes": [
-        [
-          "node_modules/@vue/test-utils@2.4.11",
-          "node_modules/js-beautify@1.15.4",
-          "node_modules/editorconfig@1.0.7",
-          "node_modules/editorconfig/node_modules/minimatch@9.0.9"
-        ],
-        [
-          "node_modules/@vue/test-utils@2.4.11",
-          "node_modules/js-beautify@1.15.4",
-          "node_modules/glob@10.5.0",
-          "node_modules/glob/node_modules/minimatch@9.0.9"
-        ]
-      ]
-    }
-  ]
+  "packages": {},
+  "advisories": [],
+  "reviews": []
 }
