@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
+import { zoomLevels, type ZoomDisplay, type ZoomLevel } from '@/composables/useCameraZoom'
 import type { CameraDevice, CameraFacingMode } from '@/types/camera'
 
 const { t } = useI18n({ useScope: 'global' })
@@ -14,6 +15,10 @@ defineProps<{
   cameraSettingsOpen: boolean
   controlsDisabled: boolean
   stopDisabled: boolean
+  zoom?: ZoomDisplay
+  zoomDisabled?: boolean
+  needsLine?: boolean
+  needsDirection?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -21,6 +26,9 @@ const emit = defineEmits<{
   'facing-mode-change': [facingMode: CameraFacingMode]
   'detection-overlay-change': [show: boolean]
   'settings-open-change': [open: boolean]
+  'zoom-change': [level: ZoomLevel]
+  'verify-normal': []
+  'confirm-direction': []
   stop: []
 }>()
 
@@ -69,6 +77,23 @@ function handleDetectionOverlayChange(event: Event): void {
     </div>
 
     <div v-if="cameraSettingsOpen" id="camera-settings-panel" class="camera-settings-panel">
+      <fieldset v-if="zoom" class="zoom-controls" :disabled="zoomDisabled || controlsDisabled">
+        <legend>{{ t('camera.zoom.title') }}</legend>
+        <div class="zoom-levels">
+          <button
+            v-for="level in zoomLevels"
+            :key="level"
+            type="button"
+            :aria-pressed="zoom.selected === level"
+            :class="{ selected: zoom.selected === level, pending: zoom.pending === level }"
+            :disabled="!zoom.available.includes(level)"
+            @click="emit('zoom-change', level)"
+          >
+            {{ t('camera.zoom.level', { level }) }}
+            <small v-if="!zoom.available.includes(level)">{{ t('camera.zoom.off') }}</small>
+          </button>
+        </div>
+      </fieldset>
       <label class="field">
         <span>{{ t('camera.select.label') }}</span>
         <select
@@ -114,6 +139,41 @@ function handleDetectionOverlayChange(event: Event): void {
         @click="emit('stop')"
       >
         {{ t('camera.stop') }}
+      </button>
+    </div>
+    <div
+      v-if="zoom"
+      class="zoom-feedback"
+      :class="{ attention: zoom.problem || zoom.state === 'verify' || needsLine || needsDirection }"
+    >
+      <p role="status" aria-live="polite">
+        <template v-if="zoom.problem"
+          >{{ t('camera.zoom.' + zoom.problem) }} {{ t('camera.zoom.retry') }}</template
+        >
+        <template v-else-if="zoom.state === 'checking'">{{ t('camera.zoom.checking') }}</template>
+        <template v-else-if="zoom.state === 'changing'">{{
+          t('camera.zoom.changing', { level: zoom.pending })
+        }}</template>
+        <template v-else-if="zoom.state === 'verify'">{{ t('camera.zoom.verify') }}</template>
+        <template v-else>
+          <strong>{{ t('camera.zoom.selected', { level: zoom.selected }) }}</strong>
+          <template v-if="zoom.state === 'unavailable'">
+            {{ t('camera.zoom.unsupported') }}</template
+          >
+          <template v-if="needsLine"> {{ t('camera.zoom.line') }}</template>
+          <template v-else-if="needsDirection"> {{ t('camera.zoom.direction') }}</template>
+        </template>
+      </p>
+      <button v-if="zoom.state === 'verify'" type="button" @click="emit('verify-normal')">
+        {{ t('camera.zoom.confirmNormal') }}
+      </button>
+      <button
+        v-else-if="needsDirection && zoom.selected"
+        type="button"
+        :disabled="zoomDisabled || controlsDisabled"
+        @click="emit('confirm-direction')"
+      >
+        {{ t('camera.zoom.confirmDirection') }}
       </button>
     </div>
   </section>
@@ -203,6 +263,64 @@ function handleDetectionOverlayChange(event: Event): void {
   margin: 0;
 }
 
+.zoom-controls,
+.zoom-feedback {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.zoom-controls legend {
+  font-weight: 600;
+  margin-bottom: 0.45rem;
+}
+.zoom-levels {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+.zoom-levels button {
+  min-width: 0;
+  font-weight: 700;
+  padding: 0.45rem 0.125rem;
+}
+.zoom-levels .selected,
+.zoom-levels .pending {
+  opacity: 1;
+  box-shadow: inset 0 -3px #2563eb;
+}
+.zoom-levels .pending {
+  background: #fef3c7;
+  box-shadow: inset 0 -3px #b45309;
+}
+.zoom-levels small {
+  display: block;
+  font-size: 0.7rem;
+}
+.zoom-feedback {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: #334155;
+}
+.zoom-feedback.attention {
+  color: #78350f;
+  background: #fef3c7;
+  padding: 0.625rem;
+  border-radius: 0.5rem;
+}
+.zoom-feedback strong {
+  display: block;
+}
+.zoom-feedback p {
+  margin: 0;
+}
+.zoom-feedback button {
+  margin-top: 0.5rem;
+  min-width: 0;
+  width: 100%;
+}
 .field {
   display: grid;
   grid-column: 1 / -1;

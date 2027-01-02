@@ -332,3 +332,27 @@ describe('CountingLineOverlay', () => {
     expect(wrapper.get('.editing-guide text').text()).toBe('Drag on the video to draw the line.')
   })
 })
+
+it.each(['ja', 'en'] as const)(
+  'announces the current line state in %s after zoom',
+  async (locale) => {
+    const wrapper = mountOverlay(false, 'B_TO_A', 'inactive', 1000, 500, locale)
+    const label = () => wrapper.get('svg').attributes('aria-label')
+    const ja = locale === 'ja'
+    const unset = ja ? '新しい画角の判定線は未設定です。' : 'Set a counting line for the new view.'
+    await wrapper.setProps({ hideConfirmed: true })
+    expect(label()).toBe(unset)
+    for (const editingMode of ['awaiting-start', 'drawing', 'preview'] as const) {
+      await wrapper.setProps({ editingMode })
+      expect(label()).toContain(ja ? '判定線設定中' : 'Setting counting line')
+      expect(label()).not.toContain('IN')
+    }
+    await wrapper.setProps({ editingMode: 'inactive' })
+    expect(label()).toBe(unset)
+    await wrapper.setProps({ hideConfirmed: false })
+    expect(label()).toContain(ja ? 'BからAがIN' : 'B to A is IN')
+    await wrapper.setProps({ inDirection: 'A_TO_B' })
+    expect(label()).toContain(ja ? 'AからBがIN' : 'A to B is IN')
+    wrapper.unmount()
+  },
+)
